@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -7,7 +6,7 @@
 
     <title>Politique de confidentialité — Edupay_parent</title>
 
-    <meta name="description" content="Politique de confidentialité de l'application Edupay_parent, destinée aux parents et aux tuteurs pour faciliter la communication avec les établissements scolaires.">
+    <meta name="description" content="Politique de confidentialité de l'application Edupay_parent : messagerie avec l'école, suivi des paiements scolaires, notifications et appels audio de l'école vers les parents.">
 
     <style>
         :root {
@@ -17,6 +16,7 @@
             --green: #2e7d32;
             --card: #ffffff;
             --border: #e0e0e0;
+            --note: #f1f8e9;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -27,6 +27,7 @@
                 --green: #81c784;
                 --card: #1e1e1e;
                 --border: #333333;
+                --note: #1b2a1c;
             }
         }
 
@@ -81,7 +82,12 @@
             margin: 0 0 10px;
         }
 
-        p, li {
+        h3 {
+            font-size: 16px;
+            margin: 16px 0 6px;
+        }
+
+        p, li, td, th {
             font-size: 15px;
         }
 
@@ -104,6 +110,45 @@
             font-size: 13px;
         }
 
+        .note {
+            background: var(--note);
+            border-left: 4px solid var(--green);
+            padding: 10px 14px;
+            border-radius: 6px;
+            margin: 12px 0;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 8px 0;
+        }
+
+        th, td {
+            text-align: left;
+            vertical-align: top;
+            border-bottom: 1px solid var(--border);
+            padding: 8px 6px;
+        }
+
+        th {
+            color: var(--green);
+        }
+
+        code {
+            font-size: 13px;
+            overflow-wrap: anywhere;
+        }
+
+        nav ol {
+            margin: 0;
+            padding-left: 22px;
+        }
+
         footer {
             text-align: center;
             padding: 10px 16px 30px;
@@ -115,38 +160,56 @@
 
 <header>
     <h1>Politique de confidentialité</h1>
-    <p>Application « Edupay_parent »</p>
-    <p>Dernière mise à jour : 13 novembre 2026</p>
+    <p>Application « Edupay_parent » (Android et iOS)</p>
+    <p>Dernière mise à jour : 30 novembre 2026</p>
 </header>
 
 <main>
 
     <section>
+        <h2>Sommaire</h2>
+        <nav>
+            <ol>
+                <li><a href="#presentation">Présentation de l'application</a></li>
+                <li><a href="#fonctions">Ce que fait l'application</a></li>
+                <li><a href="#donnees">Informations utilisées</a></li>
+                <li><a href="#appels">Appels audio de l'école</a></li>
+                <li><a href="#autorisations">Autorisations du téléphone</a></li>
+                <li><a href="#utilisation">Utilisation des informations</a></li>
+                <li><a href="#stockage">Stockage des informations</a></li>
+                <li><a href="#partage">Partage et prestataires</a></li>
+                <li><a href="#conservation">Durées de conservation</a></li>
+                <li><a href="#suppression">Vos choix et la suppression des données</a></li>
+                <li><a href="#enfants">Protection des informations des enfants</a></li>
+                <li><a href="#securite">Sécurité</a></li>
+                <li><a href="#modifications">Modifications de cette politique</a></li>
+                <li><a href="#contact">Nous contacter</a></li>
+            </ol>
+        </nav>
+    </section>
+
+    <section id="presentation">
         <h2>1. Présentation de l'application</h2>
 
         <p>
-            <strong>Edupay_parent</strong> est une application destinée
-            aux parents et aux tuteurs d'élèves. Elle facilite la
-            communication entre les familles et les établissements scolaires.
+            <strong>Edupay_parent</strong> est une application éditée par
+            <strong>Babu Technologies</strong>, destinée aux parents et aux
+            tuteurs d'élèves. Elle facilite la communication entre les
+            familles et les établissements scolaires qui utilisent le
+            système EduPay.
         </p>
 
         <p>
-            L'application permet notamment de recevoir les messages de l'école
-            (absences, convocations, communiqués et informations urgentes),
-            d'envoyer des messages à l'établissement et de consulter
-            l'historique des paiements des frais scolaires.
+            Pour suivre un élève, le parent saisit l'identifiant que lui a
+            remis son établissement scolaire. Notre serveur vérifie cet
+            identifiant avant de donner accès aux informations de l'élève.
         </p>
 
         <p>
-            Pour accéder aux informations d'un élève, le parent saisit
-            l'identifiant fourni par son établissement scolaire. Le serveur
-            vérifie cet identifiant avant de permettre l'accès aux informations
-            correspondantes.
-        </p>
-
-        <p>
-            L'utilisation d'Edupay_parent ne nécessite pas la création
-            d'un compte Google dans l'application.
+            L'application ne demande ni la création d'un compte, ni mot de
+            passe, ni adresse e-mail, ni numéro de téléphone. Elle n'affiche
+            aucune publicité et ne contient aucun outil de mesure d'audience
+            ou de publicité.
         </p>
 
         <p>
@@ -155,224 +218,533 @@
         </p>
     </section>
 
-    <section>
-        <h2>2. Informations utilisées par l'application</h2>
-
-        <p>
-            Pour assurer son fonctionnement, Edupay_parent peut utiliser
-            les catégories d'informations suivantes :
-        </p>
+    <section id="fonctions">
+        <h2>2. Ce que fait l'application</h2>
 
         <ul>
             <li>
-                <strong>Informations scolaires :</strong>
-                identifiant de l'élève, nom, post-nom, prénom, classe,
-                section, nom et code de l'établissement scolaire et année
-                scolaire. Ces informations sont fournies par l'école.
+                <strong>Ajouter ses enfants :</strong> le parent ajoute un
+                ou plusieurs élèves à l'aide de leur identifiant scolaire,
+                puis consulte leur fiche (nom, classe, section, école,
+                année scolaire).
             </li>
 
             <li>
-                <strong>Messages :</strong>
-                messages envoyés par l'établissement au parent et messages
-                rédigés par le parent à destination de l'école.
+                <strong>Messagerie avec l'école :</strong> réception des
+                messages de l'établissement (absences, convocations,
+                communiqués, informations sur les paiements, messages
+                urgents) et envoi de messages écrits à l'école. Le parent
+                peut répondre à un message précis, copier un message ou le
+                supprimer de son téléphone.
             </li>
 
             <li>
-                <strong>Historique des paiements :</strong>
-                montants payés et montants restant à payer pour les frais
-                scolaires, selon les informations enregistrées par l'école.
+                <strong>Accusés de réception et de lecture :</strong>
+                l'école voit si son message a bien été reçu par le téléphone
+                du parent (✓✓) et le parent voit si l'école a lu le sien
+                (✓✓ bleu). Pour cela, l'application signale au serveur la
+                réception des notifications et la lecture des conversations.
             </li>
 
             <li>
-                <strong>Informations techniques de notification :</strong>
-                jeton technique Firebase Cloud Messaging (FCM) et type
-                de plateforme utilisé (Android ou iOS), nécessaires
-                à l'envoi des notifications.
+                <strong>Indicateur « écrit… » :</strong> pendant que le parent
+                rédige un message, l'application signale temporairement au
+                serveur qu'il est en train d'écrire, afin que l'école voie
+                « écrit… ». Le contenu en cours de rédaction n'est pas envoyé.
+                L'application affiche de la même façon lorsque l'école écrit.
+            </li>
+
+            <li>
+                <strong>Suivi des paiements scolaires :</strong> consultation
+                des montants payés et restant à payer, tels qu'enregistrés
+                par l'école, avec une notification lors d'un nouveau
+                paiement. L'application ne permet pas d'effectuer un
+                paiement et ne collecte aucune information bancaire ni de
+                carte de paiement ou de compte de paiement mobile.
+            </li>
+
+            <li>
+                <strong>Notifications :</strong> notifications des nouveaux
+                messages et paiements. Un message marqué « urgent » par
+                l'école peut être rappelé automatiquement par de nouvelles
+                notifications tant qu'il n'a pas été lu.
+            </li>
+
+            <li>
+                <strong>Appels audio de l'école :</strong> l'école peut appeler
+                le parent en audio depuis son logiciel EduPay (voir la
+                section 4). Le parent ne peut que répondre, refuser ou
+                raccrocher ; il ne peut pas lancer d'appel depuis
+                l'application.
+            </li>
+
+            <li>
+                <strong>Fonctionnement hors connexion :</strong> les enfants
+                ajoutés, une copie des conversations et les messages en
+                attente d'envoi sont gardés sur le téléphone ; les messages
+                écrits sans Internet partent automatiquement au retour de
+                la connexion.
+            </li>
+
+            <li>
+                <strong>Préférences :</strong> thème clair ou sombre, couleur,
+                taille du texte, notifications dans l'application, comportement
+                de la touche « Entrée ». Ces préférences restent uniquement
+                sur le téléphone.
             </li>
         </ul>
+    </section>
+
+    <section id="donnees">
+        <h2>3. Informations utilisées par l'application</h2>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Catégorie</th>
+                        <th>Informations</th>
+                        <th>Origine</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Informations scolaires</strong></td>
+                        <td>Identifiant de l'élève, nom, post-nom, prénom,
+                            classe, section, nom et code de l'établissement,
+                            année scolaire.</td>
+                        <td>Fournies par l'école ; l'identifiant est saisi
+                            par le parent.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Messages</strong></td>
+                        <td>Contenu des messages échangés entre l'école et le
+                            parent, date, heure, type de message, état
+                            (envoyé, reçu, lu), indicateur temporaire
+                            « écrit… ».</td>
+                        <td>Rédigés par l'école ou par le parent.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Paiements scolaires</strong></td>
+                        <td>Montants payés et restant à payer pour les frais
+                            scolaires.</td>
+                        <td>Enregistrés par l'école.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Appels audio</strong></td>
+                        <td>Pendant l'appel : informations techniques de
+                            connexion (voir section 4). Après l'appel :
+                            journal (élève concerné, classe, nom de la
+                            personne de l'école qui a appelé, heures de début,
+                            de réponse et de fin, durée, issue de l'appel).
+                            <strong>La voix n'est jamais enregistrée.</strong></td>
+                        <td>Générées lors de l'appel.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Identifiant de notification</strong></td>
+                        <td>Jeton Firebase Cloud Messaging (FCM) du téléphone,
+                            type de plateforme (Android ou iOS) et liste des
+                            élèves suivis sur ce téléphone.</td>
+                        <td>Généré par le téléphone.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Journaux techniques</strong></td>
+                        <td>Adresse IP, date, heure et adresse de la requête
+                            reçue par notre serveur.</td>
+                        <td>Générés automatiquement lors des échanges avec
+                            le serveur.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
 
         <p>
-            Edupay_parent ne demande pas l'accès à votre position
-            géographique, à vos contacts, à vos photos, à votre microphone
-            ou à votre appareil photo pour les fonctionnalités décrites
-            dans cette politique.
+            Edupay_parent <strong>ne collecte pas</strong> : votre position
+            géographique, vos contacts, vos photos, vidéos ou fichiers,
+            votre appareil photo, votre numéro de téléphone, votre adresse
+            e-mail, vos informations bancaires, ni l'historique de vos
+            appels téléphoniques ordinaires.
         </p>
     </section>
 
-    <section>
-        <h2>3. Utilisation des informations</h2>
+    <section id="appels">
+        <h2>4. Appels audio de l'école</h2>
 
         <p>
-            Les informations sont utilisées uniquement pour les besoins
-            du service :
+            Cette fonctionnalité permet à l'établissement scolaire de joindre
+            rapidement un parent, par exemple en cas d'urgence concernant
+            son enfant.
+        </p>
+
+        <h3>Comment se déroule un appel</h3>
+        <ul>
+            <li>
+                L'école lance l'appel depuis son logiciel EduPay. Notre serveur
+                envoie une notification au téléphone du parent, qui sonne
+                même si l'application est fermée ou si l'écran est verrouillé.
+                La sonnerie s'arrête au bout de 45 secondes sans réponse.
+            </li>
+            <li>
+                L'écran d'appel affiche le nom de l'école, de l'élève et de
+                la personne qui appelle. Le parent peut <strong>répondre</strong>
+                ou <strong>refuser</strong>.
+            </li>
+            <li>
+                Le microphone n'est activé <strong>qu'après que le parent a
+                répondu</strong>, et il est coupé dès la fin de l'appel.
+            </li>
+            <li>
+                Pendant l'appel, une notification permanente « Appel en
+                cours », avec un bouton « Raccrocher », reste visible. Elle
+                permet de poursuivre la conversation écran éteint ou dans
+                une autre application, et disparaît à la fin de l'appel.
+            </li>
+            <li>
+                Lorsque le téléphone est porté à l'oreille, l'écran peut
+                s'éteindre automatiquement grâce au capteur de proximité,
+                comme pour un appel ordinaire.
+            </li>
+        </ul>
+
+        <h3>Ce qui transite et ce qui est conservé</h3>
+        <ul>
+            <li>
+                <strong>La voix n'est jamais enregistrée</strong>, ni sur le
+                téléphone, ni sur notre serveur.
+            </li>
+            <li>
+                Le son est chiffré (technologie WebRTC, chiffrement
+                DTLS-SRTP) et circule directement entre l'ordinateur de
+                l'école et le téléphone du parent. <strong>Il ne passe pas
+                par notre serveur.</strong>
+            </li>
+            <li>
+                Pour établir la connexion, les deux appareils échangent
+                des informations techniques (notamment leurs adresses IP
+                et des paramètres de connexion) par l'intermédiaire de
+                notre serveur.
+            </li>
+            <li>
+                Lorsque le réseau mobile empêche une connexion directe, le son
+                chiffré peut passer par un service de relais (serveurs STUN
+                ou TURN, par exemple ceux de Cloudflare ou de Google). Ce
+                relais transmet le son chiffré sans pouvoir l'écouter.
+            </li>
+            <li>
+                Les informations techniques d'un appel terminé sont effacées
+                de notre serveur au plus tard 2 heures après la fin de
+                l'appel. Seul le journal décrit dans la section 3 est
+                conservé, pour que l'école garde la trace de ses appels.
+            </li>
+        </ul>
+    </section>
+
+    <section id="autorisations">
+        <h2>5. Autorisations du téléphone</h2>
+
+        <p>
+            L'application demande les autorisations suivantes, uniquement pour
+            les fonctionnalités décrites :
+        </p>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Autorisation</th>
+                        <th>Pourquoi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Internet et état du réseau</td>
+                        <td>Communiquer avec le serveur et savoir si une
+                            connexion est disponible pour envoyer les messages
+                            en attente.</td>
+                    </tr>
+                    <tr>
+                        <td>Notifications</td>
+                        <td>Prévenir des nouveaux messages, des paiements et
+                            des appels de l'école.</td>
+                    </tr>
+                    <tr>
+                        <td>Microphone (<code>RECORD_AUDIO</code>)</td>
+                        <td>Uniquement pendant un appel audio de l'école,
+                            après que le parent a répondu. Demandé au premier
+                            appel ; le parent peut le refuser.</td>
+                    </tr>
+                    <tr>
+                        <td>Réglages audio (<code>MODIFY_AUDIO_SETTINGS</code>)</td>
+                        <td>Basculer entre l'écouteur et le haut-parleur
+                            pendant l'appel.</td>
+                    </tr>
+                    <tr>
+                        <td>Bluetooth (<code>BLUETOOTH_CONNECT</code>)</td>
+                        <td>Faire passer le son de l'appel par une oreillette
+                            ou un kit mains libres Bluetooth déjà connecté.
+                            L'application ne recherche pas d'appareils
+                            Bluetooth et n'enregistre aucune information à
+                            leur sujet.</td>
+                    </tr>
+                    <tr>
+                        <td>Service de premier plan, type microphone
+                            (<code>FOREGROUND_SERVICE</code>,
+                            <code>FOREGROUND_SERVICE_MICROPHONE</code>)</td>
+                        <td>Garder l'appel actif quand l'écran s'éteint ou que
+                            le parent change d'application. Démarré seulement
+                            pendant un appel décroché, toujours accompagné de la
+                            notification visible « Appel en cours », et arrêté
+                            dès la fin de l'appel.</td>
+                    </tr>
+                    <tr>
+                        <td>Notification plein écran
+                            (<code>USE_FULL_SCREEN_INTENT</code>)</td>
+                        <td>Afficher l'écran d'appel entrant de l'école, avec
+                            les boutons « Répondre » et « Refuser », lorsque le
+                            téléphone est verrouillé. Utilisée uniquement pour
+                            les appels.</td>
+                    </tr>
+                    <tr>
+                        <td>Vibreur et maintien en éveil
+                            (<code>VIBRATE</code>, <code>WAKE_LOCK</code>)</td>
+                        <td>Faire vibrer le téléphone pour les appels et les
+                            messages urgents, et éteindre l'écran contre
+                            l'oreille pendant un appel.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <p>
+            Vous pouvez retirer ces autorisations à tout moment dans les
+            paramètres de votre téléphone. Sans le microphone, vous ne
+            pourrez pas parler pendant les appels de l'école ; sans les
+            notifications, vous ne serez pas prévenu des messages ni des
+            appels.
+        </p>
+    </section>
+
+    <section id="utilisation">
+        <h2>6. Utilisation des informations</h2>
+
+        <p>
+            Les informations sont utilisées uniquement pour faire fonctionner
+            le service :
         </p>
 
         <ul>
             <li>Identifier l'élève à partir de l'identifiant fourni par le parent.</li>
-            <li>Afficher les informations scolaires communiquées par l'établissement.</li>
-            <li>Recevoir les messages et les notifications de l'école.</li>
-            <li>Transmettre les messages écrits par le parent à l'établissement.</li>
-            <li>Consulter l'historique des paiements des frais scolaires.</li>
-            <li>Assurer le fonctionnement technique des notifications.</li>
+            <li>Afficher les informations scolaires et les paiements communiqués par l'établissement.</li>
+            <li>Échanger des messages entre l'école et le parent, avec les accusés de réception et de lecture.</li>
+            <li>Envoyer les notifications des messages, des paiements, des rappels urgents et des appels.</li>
+            <li>Établir et terminer les appels audio de l'école, et en garder le journal pour l'école.</li>
+            <li>Assurer la sécurité du service, prévenir les abus et corriger les problèmes techniques.</li>
         </ul>
 
         <p>
             Les informations ne sont pas utilisées pour proposer de la
-            publicité personnalisée. Edupay_parent n'utilise pas les
-            données scolaires pour établir des profils publicitaires.
+            publicité, ni pour établir des profils publicitaires, et ne
+            sont pas vendues.
         </p>
     </section>
 
-    <section>
-        <h2>4. Stockage des informations</h2>
+    <section id="stockage">
+        <h2>7. Stockage des informations</h2>
 
         <p><strong>Sur le téléphone :</strong></p>
 
         <p>
-            Certaines informations, notamment la liste des enfants ajoutés,
-            une copie des conversations et les messages en attente d'envoi,
-            peuvent être conservées localement sur le téléphone afin
-            d'améliorer la rapidité de l'application et de permettre
-            certaines fonctionnalités sans connexion Internet.
+            La liste des enfants ajoutés, une copie des conversations, les
+            messages en attente d'envoi, les messages que vous avez supprimés
+            de votre téléphone et vos préférences d'affichage sont conservés
+            dans le stockage privé de l'application. Ils permettent une
+            ouverture rapide et un fonctionnement sans connexion.
         </p>
 
         <p><strong>Sur notre serveur :</strong></p>
 
         <p>
-            Les informations scolaires, les messages et l'historique des
-            paiements sont conservés sur notre serveur afin de permettre
-            leur consultation et leur échange entre l'école et les parents.
+            Les informations scolaires, les messages, les paiements, les
+            jetons de notification et les journaux d'appels sont conservés
+            sur notre serveur, hébergé par notre fournisseur d'hébergement
+            (Render). Ils permettent leur consultation et leur échange
+            entre l'école et les parents.
         </p>
 
         <p>
-            Les communications entre l'application et le serveur utilisent
-            une connexion sécurisée HTTPS.
+            Toutes les communications entre l'application et le serveur
+            utilisent une connexion sécurisée HTTPS.
         </p>
     </section>
 
-    <section>
-        <h2>5. Partage des informations</h2>
+    <section id="partage">
+        <h2>8. Partage et prestataires</h2>
 
         <p>
-            Les informations peuvent être communiquées aux services
+            Les informations sont communiquées uniquement aux destinataires
             nécessaires au fonctionnement d'Edupay_parent :
         </p>
 
         <ul>
             <li>
-                <strong>L'établissement scolaire :</strong>
-                il fournit les informations scolaires et peut consulter
-                les messages que le parent lui adresse.
+                <strong>L'établissement scolaire de l'élève :</strong> il
+                fournit les informations scolaires et les paiements, reçoit
+                les messages du parent, voit les accusés de réception et de
+                lecture ainsi que l'indicateur « écrit… », passe les appels
+                et consulte leur journal.
             </li>
 
             <li>
-                <strong>Google Firebase :</strong>
-                le service Firebase Cloud Messaging est utilisé pour
-                l'acheminement des notifications vers les téléphones.
+                <strong>Google Firebase Cloud Messaging :</strong>
+                acheminement des notifications (messages, paiements, appels)
+                vers les téléphones.
             </li>
 
             <li>
-                <strong>Notre hébergeur :</strong>
-                notre fournisseur d'hébergement assure le fonctionnement
-                du serveur et le stockage des informations nécessaires
-                au service.
+                <strong>Services de relais d'appel (STUN/TURN), par exemple
+                Cloudflare ou Google :</strong> aide à la connexion des appels
+                audio lorsque la connexion directe est impossible. Ils
+                reçoivent des informations techniques de connexion
+                (adresses IP) et, au besoin, transmettent le son chiffré
+                sans pouvoir l'écouter.
+            </li>
+
+            <li>
+                <strong>Notre hébergeur (Render) :</strong> fonctionnement du
+                serveur et stockage des informations nécessaires au service.
             </li>
         </ul>
 
         <p>
             Nous ne vendons pas les informations personnelles ou scolaires
-            des utilisateurs. Nous ne les utilisons pas à des fins
-            publicitaires.
+            des utilisateurs et ne les partageons pas à des fins
+            publicitaires. Elles peuvent toutefois être communiquées si la
+            loi l'exige.
         </p>
     </section>
 
-    <section>
-        <h2>6. Conservation et suppression des informations</h2>
+    <section id="conservation">
+        <h2>9. Durées de conservation</h2>
+
+        <ul>
+            <li>
+                <strong>Données techniques d'un appel</strong> (paramètres de
+                connexion) : effacées au plus tard 2 heures après la fin de
+                l'appel.
+            </li>
+            <li>
+                <strong>Journal des appels :</strong> conservé pour l'école,
+                dans la limite des 300 appels les plus récents par
+                établissement ; les plus anciens sont effacés
+                automatiquement.
+            </li>
+            <li>
+                <strong>Indicateur « écrit… » :</strong> temporaire, il
+                disparaît après quelques secondes.
+            </li>
+            <li>
+                <strong>Messages, informations scolaires et paiements :</strong>
+                conservés tant que l'établissement utilise le service et en
+                a besoin pour le suivi de ses élèves, ou jusqu'à une demande
+                de suppression acceptée.
+            </li>
+            <li>
+                <strong>Jeton de notification :</strong> conservé tant que
+                l'application est utilisée sur le téléphone ; il est remplacé
+                ou devient inactif lorsque l'application est désinstallée.
+            </li>
+            <li>
+                <strong>Données sur le téléphone :</strong> conservées jusqu'au
+                retrait de l'enfant, au vidage des messages dans les paramètres
+                ou à la désinstallation de l'application.
+            </li>
+        </ul>
+    </section>
+
+    <section id="suppression">
+        <h2>10. Vos choix et la suppression des données</h2>
+
+        <ul>
+            <li>
+                <strong>Supprimer un message :</strong> appui long sur le
+                message, puis « Supprimer ». Le message disparaît de votre
+                téléphone seulement ; l'école garde sa copie.
+            </li>
+            <li>
+                <strong>Vider les messages du téléphone :</strong> Paramètres
+                › « Vider les messages gardés sur ce téléphone ».
+            </li>
+            <li>
+                <strong>Retirer un enfant :</strong> appui long sur l'enfant,
+                puis « Retirer de ma liste ». Les informations et les
+                conversations de cet enfant sont effacées de ce téléphone.
+                Cela ne supprime pas son dossier scolaire ni ses paiements,
+                qui sont gérés par l'école.
+            </li>
+            <li>
+                <strong>Désinstaller l'application</strong> efface toutes les
+                données gardées sur le téléphone.
+            </li>
+            <li>
+                <strong>Refuser un appel ou les notifications :</strong> vous
+                pouvez refuser un appel, retirer l'autorisation du microphone
+                ou désactiver les notifications dans les paramètres du
+                téléphone.
+            </li>
+            <li>
+                <strong>Demander la suppression des données sur le serveur
+                </strong> (messages, jeton de notification, journal d'appels) :
+                écrivez-nous à l'adresse indiquée dans la section 14, en
+                précisant le nom de l'élève et celui de l'établissement. Des
+                informations complémentaires peuvent être demandées pour
+                vérifier que la demande est légitime. Les demandes portant sur
+                les dossiers scolaires et les paiements peuvent nécessiter
+                l'intervention de l'établissement, qui en est responsable.
+            </li>
+        </ul>
 
         <p>
-            Certaines informations peuvent rester enregistrées sur le
-            téléphone tant que l'enfant est associé à la liste du parent
-            ou jusqu'à leur suppression locale.
-        </p>
-
-        <p>
-            Les informations scolaires et les historiques de paiement
-            sont gérés par l'établissement scolaire, qui est responsable
-            de ses dossiers scolaires et de leur conservation.
-        </p>
-
-        <p>
-            <strong>Retirer un enfant de l'application :</strong>
-            le parent peut appuyer longuement sur l'enfant dans l'application
-            et choisir « Retirer de ma liste ». Cette action supprime les
-            informations locales et les conversations conservées sur ce
-            téléphone pour cet enfant.
-        </p>
-
-        <p>
-            Le retrait d'un enfant de la liste ne signifie pas nécessairement
-            que son dossier scolaire ou son historique de paiement est
-            supprimé du serveur de l'établissement.
-        </p>
-
-        <p>
-            <strong>Demander la suppression des données sur le serveur :</strong>
-            le parent ou le tuteur peut adresser une demande à notre adresse
-            de contact. Il doit préciser le nom de l'élève et le nom de
-            l'établissement scolaire concerné. Des informations
-            complémentaires peuvent être demandées pour vérifier
-            la légitimité de la demande.
-        </p>
-
-        <p>
-            Les demandes concernant les dossiers scolaires et les paiements
-            peuvent nécessiter l'intervention de l'établissement concerné,
-            qui en assure la gestion.
-        </p>
-
-        <p>
-            <strong>Notifications :</strong>
-            le parent peut désactiver les notifications depuis les
-            paramètres de son téléphone.
+            Vous pouvez également nous demander l'accès aux informations
+            vous concernant ou leur correction.
         </p>
     </section>
 
-    <section>
-        <h2>7. Protection des informations des enfants</h2>
+    <section id="enfants">
+        <h2>11. Protection des informations des enfants</h2>
 
         <p>
-            Edupay_parent est destinée aux parents et aux tuteurs.
-            Les enfants ne sont pas invités à créer un compte ni à utiliser
-            directement l'application.
+            Edupay_parent est destinée aux parents et aux tuteurs. Les enfants
+            ne sont pas invités à créer un compte ni à utiliser directement
+            l'application.
         </p>
 
         <p>
-            Les informations concernant les élèves sont fournies par
-            les établissements scolaires. Le parent accède aux informations
-            correspondantes en saisissant l'identifiant scolaire qui lui
-            a été communiqué.
-        </p>
-    </section>
-
-    <section>
-        <h2>8. Sécurité</h2>
-
-        <p>
-            Nous utilisons une connexion HTTPS pour les échanges entre
-            l'application et notre serveur afin de protéger les informations
-            transmises.
-        </p>
-
-        <p>
-            Nous prenons des mesures destinées à protéger les informations
-            traitées par le service. Aucun système de transmission ou de
-            stockage informatique ne peut toutefois garantir une sécurité
-            absolue.
+            Les informations concernant les élèves sont fournies par les
+            établissements scolaires. Le parent n'y accède qu'en saisissant
+            l'identifiant scolaire qui lui a été communiqué. Ces informations
+            ne sont jamais utilisées à des fins publicitaires.
         </p>
     </section>
 
-    <section>
-        <h2>9. Modifications de cette politique</h2>
+    <section id="securite">
+        <h2>12. Sécurité</h2>
+
+        <ul>
+            <li>Les échanges entre l'application et le serveur passent par une connexion HTTPS chiffrée.</li>
+            <li>Le son des appels est chiffré de bout en bout entre les deux appareils (WebRTC, DTLS-SRTP).</li>
+            <li>Le serveur vérifie l'identifiant de l'élève avant de donner accès à ses informations.</li>
+            <li>Seule l'école peut lancer un appel ; aucun parent ne peut appeler un autre parent.</li>
+            <li>Les données gardées sur le téléphone sont placées dans le stockage privé de l'application.</li>
+        </ul>
+
+        <p>
+            Aucun système de transmission ou de stockage informatique ne peut
+            toutefois garantir une sécurité absolue.
+        </p>
+    </section>
+
+    <section id="modifications">
+        <h2>13. Modifications de cette politique</h2>
 
         <p>
             Cette politique peut être mise à jour pour tenir compte de
@@ -381,29 +753,29 @@
         </p>
 
         <p>
-            Toute nouvelle version sera publiée sur cette même page
-            avec une date de mise à jour.
+            Toute nouvelle version sera publiée sur cette même page,
+            avec sa date de mise à jour.
         </p>
     </section>
 
-    <section>
-        <h2>10. Nous contacter</h2>
+    <section id="contact">
+        <h2>14. Nous contacter</h2>
 
         <p>
-            Pour toute question concernant cette politique, les informations
-            utilisées par Edupay_parent ou une demande de suppression
-            de données, vous pouvez nous contacter :
+            Pour toute question concernant cette politique ou les informations
+            utilisées par Edupay_parent, ou pour toute demande d'accès, de
+            correction ou de suppression de données, vous pouvez nous
+            contacter :
         </p>
 
         <p>
-            <strong>Email :</strong>
-            <a href="mailto:biningababu4@gmail.com">
-                biningababu4@gmail.com
-            </a>
+            <strong>E-mail :</strong>
+            <a href="mailto:biningababu4@gmail.com">biningababu4@gmail.com</a>
         </p>
 
         <p>
             <strong>Application :</strong> Edupay_parent
+            (<code>com.babutechnologies.edupayparent</code>)
         </p>
 
         <p>
