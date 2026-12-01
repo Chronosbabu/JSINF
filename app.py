@@ -28,6 +28,7 @@ from payment_sync import (
 from voice_calls import register_voice_calls
 # ✍️ « écrit… » dans la messagerie
 from chat_typing import register_chat_typing
+from device_auth import register_device_auth
 
 app = Flask(__name__)
 
@@ -117,6 +118,7 @@ SYSTEM_FILES = {
     'payments_versions.json',   # ⚡ SYNC PAIEMENTS
     'voice_calls.json',         # 📞 APPELS AUDIO
     'chat_typing.json',         # ✍️ « écrit… »
+    'device_auth.json',         # 🔐 appareils de confiance
 }
 
 logging.basicConfig(
@@ -1481,8 +1483,18 @@ def activate_school():
                 "_revision": 0,
             }
             _save_json(filepath, initial_data)
+        # 🔐 premier appareil de l'école : jeton d'appareil direct.
+        device_token = None
+        try:
+            device_token = _device_auth["issue_device"](
+                target_code, "ecole",
+                (data.get('device_name') or '').strip(),
+                (data.get('platform') or '').strip(), "activation")
+        except Exception:
+            logger.exception("activate : jeton d'appareil non créé")
         return jsonify({
             "message":     "Compte activé avec succès. Bienvenue sur EduPay !",
+            "device_token": device_token,
             "school_code": target_code,
             "school_name": final_name,
             "subscription_expires_at": schools[target_code].get('subscription_expires_at'),
@@ -2508,6 +2520,11 @@ def verify_password():
         password    = data.get('password')
         if not school_code or not password:
             return jsonify({"error": "Données manquantes"}), 400
+        if _valid_school_code(school_code) and \
+                _device_auth["is_locked"](school_code):
+            return jsonify({
+                "error": "Trop d'essais. Réessayez dans 15 minutes."
+            }), 429
         filepath = _school_path(school_code)
         if os.path.exists(filepath):
             saved_data = _read_school_json(filepath)
@@ -2522,6 +2539,7 @@ def verify_password():
                     "subscription": subscription,
                     "school_name": saved_data.get('config', {}).get('schoolName', school_code),
                 }), 200
+            _device_auth["note_failure"](school_code)
             return jsonify({
                 "valid": False, "error": "Mot de passe incorrect"
             }), 401
@@ -5436,6 +5454,21 @@ register_chat_typing(app, {
     "load_json":         _load_json,
     "save_json_atomic":  _save_json_atomic,
     "valid_school_code": _valid_school_code,
+})
+
+# 🔐 Appareils de confiance + confirmation par chiffre — routes /auth/*,
+# /admin/auth/*, page /admin/securite, contrôle X-Device-Token.
+_device_auth = register_device_auth(app, {
+    "data_dir":          DATA_DIR,
+    "lock_cls":          _ReentrantFileLock,
+    "load_json":         _load_json,
+    "save_json_atomic":  _save_json_atomic,
+    "valid_school_code": _valid_school_code,
+    "school_path":       _school_path,
+    "read_school_json":  _read_school_json,
+    "pw_equal":          _pw_equal,
+    "firebase_ready":    _firebase_ready,
+    "admin_password":    ADMIN_PASSWORD,
 })
 
 _sync_orphan_schools()
