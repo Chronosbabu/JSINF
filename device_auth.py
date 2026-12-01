@@ -17,7 +17,13 @@ Principe
 * Un nouveau téléphone promoteur doit lui aussi être approuvé par un
   téléphone promoteur déjà connecté (ou par l'administrateur EduPay).
 * Le promoteur voit la liste des appareils et peut en déconnecter un.
-* Secours (téléphone perdu) : page  /admin/securite  (mot de passe admin).
+* Secours (téléphone perdu, promoteur injoignable) : l'administrateur
+  génère une CLÉ DE SECOURS (script admin ou /admin/auth/rescue_key),
+  valable une seule fois, pour une école et un côté (école / promoteur).
+  Elle ne peut être entrée qu'APRÈS les 2 minutes d'attente sans
+  confirmation. Clé « promoteur » : les anciens téléphones promoteur sont
+  déconnectés (téléphone perdu).
+  Page web de secours : /admin/securite.
 
 Mise en service progressive (variable Render ENFORCE_DEVICE_AUTH)
 -----------------------------------------------------------------
@@ -49,6 +55,8 @@ MAX_PENDING_PER_SCHOOL = 5
 FAIL_WINDOW_SECONDS = 15 * 60      # anti-essais de mots de passe
 MAX_FAILS_IN_WINDOW = 8
 LAST_SEEN_EVERY_SECONDS = 10 * 60
+RESCUE_KEY_HOURS = 24              # validité d'une clé de secours
+MAX_KEY_ATTEMPTS = 5               # essais de clé par demande
 ROLES = ("ecole", "promoteur")
 
 # Routes école/promoteur PROTÉGÉES par le jeton d'appareil.
@@ -132,6 +140,7 @@ def register_device_auth(app, deps):
         s.setdefault("devices", {})
         s.setdefault("pending", {})
         s.setdefault("fails", [])
+        s.setdefault("rescue_keys", [])
         return s
 
     def _clean(s):
@@ -144,6 +153,8 @@ def register_device_auth(app, deps):
             if r["status"] == "pending" and now > r["expires"]:
                 r["status"] = "expired"
         s["fails"] = [t for t in s["fails"] if now - t < FAIL_WINDOW_SECONDS]
+        s["rescue_keys"] = [k for k in s.get("rescue_keys", [])
+                            if not k.get("used") and now < k["expires"]]
 
     def _promoters(s):
         return [d for d in s["devices"].values() if d.get("role") == "promoteur"]
@@ -602,6 +613,106 @@ def register_device_auth(app, deps):
         logger.info("🔐 admin : école '%s' demande %s → %s",
                     code, r["id"], "approuvée" if approve else "refusée")
         return jsonify({"result": "approved" if approve else "denied"}), 200
+
+    # ------------------------------------------------------------------
+    # Clé de secours
+    # ------------------------------------------------------------------
+    def _new_rescue_key():
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return "-".join("".join(secrets.choice(alphabet) for _ in range(4))
+                        for _ in range(4))
+
+    def _norm_key(k):
+        return "".join(c for c in (k or "").upper() if c.isalnum())
+
+    @app.route("/admin/auth/rescue_key", methods=["POST"])
+    def admin_auth_rescue_key():
+        body = request.get_json(silent=True) or {}
+        if not _admin_ok(body):
+            return jsonify({"error": "Mot de passe admin incorrect"}), 401
+        code = (body.get("school_code") or "").strip()
+        role = (body.get("role") or "ecole").strip()
+        if not valid_code(code) or not os.path.exists(school_path(code)):
+            return jsonify({"error": "École introuvable"}), 404
+        if role not in ROLES:
+            return jsonify({"error": "Côté invalide (ecole ou promoteur)"}), 400
+        key = _new_rescue_key()
+        now = _now()
+        with lock:
+            store = load_json(auth_file, {})
+            s = _school(store, code)
+            _clean(s)
+            s["rescue_keys"].append({
+                "hash": _hash(_norm_key(key)), "role": role,
+                "created": now, "expires": now + RESCUE_KEY_HOURS * 3600,
+                "used": False,
+            })
+            _save(store)
+        logger.info("🔐 admin : clé de secours créée (école '%s', %s)",
+                    code, role)
+        return jsonify({"key": key, "role": role,
+                        "expires_at": _iso(now + RESCUE_KEY_HOURS * 3600),
+                        "valid_hours": RESCUE_KEY_HOURS}), 200
+
+    @app.route("/auth/redeem", methods=["POST"])
+    def auth_redeem():
+        """Clé de secours entrée sur l'appareil qui attend, APRÈS les
+        2 minutes sans confirmation."""
+        body = request.get_json(silent=True) or {}
+        code = (body.get("school_code") or "").strip()
+        if not code or not valid_code(code):
+            return jsonify({"error": "Code manquant"}), 400
+        given = _hash(_norm_key(body.get("key")))
+        with lock:
+            store = load_json(auth_file, {})
+            s = _school(store, code)
+            _clean(s)
+            r = s["pending"].get(body.get("request_id", ""))
+            if not r or not _same(r["poll_hash"],
+                                  _hash(body.get("poll_token", ""))):
+                _save(store)
+                return jsonify({"error": "Demande introuvable : "
+                                         "recommencez la connexion."}), 404
+            if _now() < r["expires"]:
+                _save(store)
+                return jsonify({"error": "Attendez la fin des 2 minutes."}), 425
+            if r["status"] not in ("pending", "expired"):
+                _save(store)
+                return jsonify({"error": "Cette demande est terminée : "
+                                         "recommencez la connexion."}), 409
+            if r.get("key_attempts", 0) >= MAX_KEY_ATTEMPTS:
+                _save(store)
+                return jsonify({"error": "Trop d'essais : recommencez "
+                                         "la connexion."}), 429
+            match = next((k for k in s["rescue_keys"]
+                          if k["role"] == r["role"]
+                          and _same(k["hash"], given)), None)
+            if match is None:
+                r["key_attempts"] = r.get("key_attempts", 0) + 1
+                s["fails"].append(_now())
+                _save(store)
+                left = MAX_KEY_ATTEMPTS - r["key_attempts"]
+                return jsonify({"error": f"Clé incorrecte ou déjà utilisée "
+                                         f"({left} essai(s) restant(s))."}), 401
+            match["used"] = True
+            removed = 0
+            if r["role"] == "promoteur":
+                # Téléphone perdu : les anciens téléphones promoteur sont
+                # déconnectés.
+                for d in _promoters(s):
+                    s["devices"].pop(d["id"], None)
+                    removed += 1
+            device_id, token = _new_device(s, r["role"], r["device_name"],
+                                           r["platform"], "cle_secours")
+            r["status"] = "done"
+            r["answered_by"] = "cle_secours"
+            _save(store)
+        logger.warning("🔐 école '%s' : clé de secours utilisée (%s), "
+                       "%d ancien(s) téléphone(s) promoteur retiré(s)",
+                       code, r["role"], removed)
+        return jsonify({"status": "approved", "device_token": token,
+                        "device_id": device_id,
+                        "removed_promoters": removed}), 200
 
     @app.route("/admin/auth/revoke", methods=["POST"])
     def admin_auth_revoke():
