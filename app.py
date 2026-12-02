@@ -101,7 +101,7 @@ MONTHS = [
     'Janvier', 'Fevrier', 'Mars', 'Avril', 'Mai', 'Juin'
 ]
 
-KEY_TYPES = {'PAY', 'DISC', 'INSC', 'AFR'}
+KEY_TYPES = {'PAY', 'DISC', 'INSC', 'AFR', 'MSG'}
 
 SYSTEM_FILES = {
     'keys_store.json', 'ids_store.json',
