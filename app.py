@@ -419,6 +419,18 @@ def _eleves_paiements_modifies(old, new):
                         sort_keys=True, ensure_ascii=False, default=str)
                     out[str(e['id']).upper()] = out.get(
                         str(e['id']).upper(), '') + cle
+        # ⚡ autres frais : un paiement ajouté / annulé change aussi la
+        # version des paiements de l'élève (écran des parents à jour).
+        afr = {}
+        for lst in ((data or {}).get('autresFraisPaiementsByYear')
+                    or {}).values():
+            for p in lst or []:
+                if isinstance(p, dict) and p.get('eleveId'):
+                    afr.setdefault(str(p['eleveId']).upper(), []).append(
+                        [p.get('id'), p.get('autreFraisId'), p.get('montant')])
+        for sid, lignes in afr.items():
+            out[sid] = out.get(sid, '') + '|AFR|' + json.dumps(
+                sorted(lignes, key=str), ensure_ascii=False, default=str)
         return out
     a, b = _par_id(old), _par_id(new)
     return [sid for sid, v in b.items() if a.get(sid) != v]
@@ -1221,6 +1233,158 @@ def _required_for_student_month(config, eleve, mois):
         section = 'Primaire'   # même valeur par défaut que Eleve.fromJson
     return _get_required_for_month(config, section, mois,
                                    eleve.get('classe') or '')
+
+
+# ============================================================================
+# ⚡ AUTRES FRAIS POUR L'APPLICATION DES PARENTS
+# Même calcul que l'application de l'école (frais_scolaires.dart :
+# autreFraisAppliesToStudent, getMontantAutreFraisPourEleve,
+# getTranchesPourEleve, getStatutAutreFrais, repartirSurTranchesAutreFrais).
+# Lecture seule : rien n'est modifié dans les données de l'école.
+# ============================================================================
+_AFR_TOLERANCE = 0.5
+
+
+def _afr_float(v):
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _afr_classe_numero(classe):
+    t = str(classe or '').strip()
+    return t.split(' ')[0] if t else t
+
+
+def _afr_concerne(frais, eleve):
+    scope = frais.get('scope') or 'all'
+    section = eleve.get('section', '')
+    if scope == 'section':
+        return frais.get('section') is not None and section == frais.get('section')
+    if scope == 'classe':
+        return (frais.get('section') is not None
+                and frais.get('classe') is not None
+                and section == frais.get('section')
+                and _afr_classe_numero(eleve.get('classe')) == frais.get('classe'))
+    return True
+
+
+def _afr_montant(frais, eleve):
+    section = eleve.get('section', '')
+    cle = f"{section}|{_afr_classe_numero(eleve.get('classe'))}"
+    par_classe = frais.get('montantsParClasse') or {}
+    if cle in par_classe:
+        return _afr_float(par_classe[cle])
+    par_section = frais.get('montantsParSection') or {}
+    if section in par_section:
+        return _afr_float(par_section[section])
+    return _afr_float(frais.get('montant'))
+
+
+def _afr_tranches(frais, eleve):
+    section = eleve.get('section', '')
+    numero = _afr_classe_numero(eleve.get('classe'))
+    par_cle = frais.get('tranchesParCle') or {}
+    for cle in (f"C:{section}|{numero}", f"S:{section}", 'ALL'):
+        liste = par_cle.get(cle)
+        if isinstance(liste, list) and liste:
+            return [t for t in liste if isinstance(t, dict)]
+    return []
+
+
+def _autres_frais_for_student(data, eleve, current_year):
+    """Liste des autres frais qui concernent cet élève, avec le montant dû,
+    le payé, le reste, l'état de chaque tranche et les paiements."""
+    eleve_id = str(eleve.get('id', '')).strip().upper()
+    annules = set(str(x) for x in (data.get('paiementsAutresFraisAnnules') or []))
+    supprimes = set(str(x) for x in (data.get('autresFraisSupprimesIds') or []))
+    paiements_annee = [
+        p for p in ((data.get('autresFraisPaiementsByYear') or {})
+                    .get(current_year) or [])
+        if isinstance(p, dict)
+        and str(p.get('eleveId', '')).strip().upper() == eleve_id
+        and str(p.get('id', '')) not in annules]
+
+    result = []
+    for frais in data.get('autresFrais') or []:
+        if not isinstance(frais, dict) or not frais.get('id'):
+            continue
+        if str(frais['id']) in supprimes or not _afr_concerne(frais, eleve):
+            continue
+
+        # paiements dans l'ordre (date, puis ordre d'enregistrement)
+        indexes = [(str(p.get('date') or ''), i, p)
+                   for i, p in enumerate(paiements_annee)
+                   if p.get('autreFraisId') == frais['id']]
+        indexes.sort(key=lambda x: (x[0], x[1]))
+        paiements = [p for _, _, p in indexes]
+        total_paye = sum(_afr_float(p.get('montant')) for p in paiements)
+        tranches = _afr_tranches(frais, eleve)
+
+        etats = []
+        if not tranches:
+            du = _afr_montant(frais, eleve)
+            classique = any(not p.get('saisieLibre') for p in paiements)
+            solde = bool(paiements) and (
+                classique or total_paye + _AFR_TOLERANCE >= du)
+            reste = 0.0 if solde else max(0.0, du - total_paye)
+        else:
+            du = 0.0
+            prochaine = None
+            for t in tranches:
+                du += _afr_float(t.get('montant'))
+                if total_paye + _AFR_TOLERANCE < du and prochaine is None:
+                    prochaine = t
+            solde = bool(paiements) and prochaine is None
+            reste = 0.0 if solde else max(0.0, du - total_paye)
+            avant = 0.0
+            for i, t in enumerate(tranches):
+                m = _afr_float(t.get('montant'))
+                fin = avant + m
+                verse = min(max(total_paye - avant, 0.0), m)
+                if total_paye + _AFR_TOLERANCE >= fin:
+                    etat = 'payee'
+                elif verse > _AFR_TOLERANCE:
+                    etat = 'partielle'
+                else:
+                    etat, verse = 'non_payee', 0.0
+                etats.append({
+                    "numero":  i + 1,
+                    "nom":     str(t.get('nom') or f"Tranche {i + 1}"),
+                    "mois":    str(t.get('mois') or ''),
+                    "montant": m,
+                    "verse":   m if etat == 'payee' else verse,
+                    "reste":   0.0 if etat == 'payee' else max(0.0, m - verse),
+                    "etat":    etat,
+                })
+                avant = fin
+
+        if solde:
+            statut = 'paye'
+        elif paiements:
+            statut = 'partiel'
+        else:
+            statut = 'non_paye'
+
+        result.append({
+            "id":         frais['id'],
+            "nom":        str(frais.get('nom') or 'Frais'),
+            "montant_du": du,
+            "paye":       du if solde and total_paye > du else total_paye,
+            "reste":      reste,
+            "statut":     statut,
+            "tranches":   etats,
+            "paiements": [{
+                "id":      p.get('id'),
+                "montant": _afr_float(p.get('montant')),
+                "date":    p.get('date'),
+                "tranche": str(p.get('trancheNom') or ''),
+            } for p in paiements],
+        })
+
+    result.sort(key=lambda f: f['nom'].lower())
+    return result
 
 
 def _required_by_month_for_student(config, eleve):
@@ -2178,6 +2342,9 @@ def parent_get_payment_history():
                     # montants tels quels : mêmes chiffres que l'école.
                     "required_by_month":
                         _required_by_month_for_student(config, e),
+                    # ⚡ Autres frais de l'élève (même calcul que l'école).
+                    "autres_frais":
+                        _autres_frais_for_student(data, e, current_year),
                     "months":             MONTHS,
                     "classe":             e.get('classe', ''),
                     "section":            e.get('section', ''),
@@ -3220,6 +3387,14 @@ def validate_autres_frais_payments():
 
         if validated_count:
             _commit_school(filepath, saved)
+            # ⚡ les applications des parents rechargeront ces élèves
+            try:
+                bump_payment_versions(school_code, list({
+                    str(e.get('eleve_id')) for e in to_validate
+                    if e.get('eleve_id')}))
+            except Exception:
+                logger.exception("autres frais : version des paiements non "
+                                 "mise à jour (non bloquant)")
 
         pending_store[school_key] = remaining
         _save_json(PENDING_AUTRES_FRAIS_FILE, pending_store)
