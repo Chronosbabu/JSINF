@@ -47,7 +47,27 @@ def _key_paths():
     out = [p] if p else []
     out += ["/etc/secrets/Authkey.p8", "/etc/secrets/AuthKey.p8",
             "Authkey.p8", "AuthKey.p8"]
+    # tout autre fichier secret (nom différent, majuscules, extension…)
+    for d in ("/etc/secrets", "."):
+        try:
+            for name in sorted(os.listdir(d)):
+                full = os.path.join(d, name)
+                if d == "." and not name.lower().endswith(".p8"):
+                    continue
+                if full not in out and os.path.isfile(full) and \
+                        os.path.getsize(full) < 10000:
+                    out.append(full)
+        except Exception:
+            pass
     return out
+
+
+def _secret_file_names():
+    """Noms (jamais le contenu) des fichiers secrets vus par le serveur."""
+    try:
+        return sorted(os.listdir("/etc/secrets"))
+    except Exception:
+        return []
 
 
 class ApnsVoip:
@@ -56,12 +76,16 @@ class ApnsVoip:
         self.team_id = (os.environ.get("APNS_TEAM_ID") or "").strip()
         self.bundle_id = (os.environ.get("APNS_BUNDLE_ID") or "").strip()
         self._key = None
-        for p in _key_paths():
+        # Clé collée directement dans une variable (autre possibilité)
+        env_key = (os.environ.get("APNS_AUTH_KEY") or "").replace("\\n", "\n")
+        if env_key.strip().startswith("-----BEGIN PRIVATE KEY-----"):
+            self._key = env_key.strip()
+        for p in ([] if self._key else _key_paths()):
             try:
                 if os.path.isfile(p):
                     with open(p, "r", encoding="utf-8") as f:
                         k = f.read().strip()
-                    if "PRIVATE KEY" in k:
+                    if k.startswith("-----BEGIN PRIVATE KEY-----"):
                         self._key = k
                         break
             except Exception:
@@ -79,7 +103,8 @@ class ApnsVoip:
         if not _LIBS_OK:
             out.append("paquets httpx/PyJWT")
         if not self._key:
-            out.append("fichier .p8 (/etc/secrets/Authkey.p8)")
+            out.append("fichier .p8 (fichiers secrets vus : %s)"
+                       % (", ".join(_secret_file_names()) or "aucun"))
         if not self.key_id:
             out.append("APNS_KEY_ID")
         if not self.team_id:
