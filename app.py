@@ -3459,9 +3459,17 @@ MESSAGE_PURGE_MAX_TITLE_CHARS   = 1000
 MESSAGE_PURGE_MARKER    = "[[MESSAGE_TROP_LONG_SUPPRIME]]"
 STREAM_SHRINK_THRESHOLD_BYTES = 30 * 1024 * 1024
 PARENT_RATE_LIMIT       = 20          # messages max / minute / élève
-PARENT_PUSH_CHANNEL_ID  = "edupay_parent_messages"
-# Doit être IDENTIQUE à kUrgentChannelId dans notification_service.dart
-PARENT_URGENT_PUSH_CHANNEL_ID = "edupay_parent_urgent"
+# Canaux Android des parents (« _ntii » : son ntii ; Android ne permet pas de
+# changer le son d'un canal existant). Doivent être IDENTIQUES à
+# kMessagesChannelId / kUrgentChannelId dans notification_service.dart.
+PARENT_PUSH_CHANNEL_ID  = "edupay_parent_messages_ntii"
+PARENT_URGENT_PUSH_CHANNEL_ID = "edupay_parent_urgent_ntii"
+# Son des notifications des parents (messages normaux et urgents, PAS les
+# appels). iOS : fichier ios/Runner/ntii.caf de l'app (si une ancienne
+# version de l'app ne l'a pas, l'iPhone joue le son par défaut).
+# Android : res/raw/ntii (le son réel est celui du canal, Android 8+).
+PARENT_PUSH_SOUND_IOS     = "ntii.caf"
+PARENT_PUSH_SOUND_ANDROID = "ntii"
 MAX_CHILDREN_PER_DEVICE = 30
 
 # Rappels d'un message urgent non lu : délais (en minutes) entre l'envoi
@@ -4159,14 +4167,14 @@ def notify_parents_of_messages(school_code, entries, reminder=False):
                 notification=messaging.AndroidNotification(
                     channel_id=(PARENT_URGENT_PUSH_CHANNEL_ID if urgent_any
                                 else PARENT_PUSH_CHANNEL_ID),
-                    sound='default',
+                    sound=PARENT_PUSH_SOUND_ANDROID,
                     tag=tag,
                     priority='max' if urgent_any else 'high',
                 ),
             ),
             apns=messaging.APNSConfig(
                 payload=messaging.APNSPayload(
-                    aps=messaging.Aps(sound='default', badge=max(badge, 1)),
+                    aps=messaging.Aps(sound=PARENT_PUSH_SOUND_IOS, badge=max(badge, 1)),
                 ),
             ),
         ))
