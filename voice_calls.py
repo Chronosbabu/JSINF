@@ -785,7 +785,8 @@ def register_voice_calls(app, deps):
                     "turn_configured": bool(
                         os.environ.get("CF_TURN_KEY_ID")
                         or os.environ.get("TURN_URLS")),
-                    "apns_voip_configured": get_apns().configured()}
+                    "apns_voip_configured": get_apns().configured(),
+                    "apns_voip_missing": get_apns().missing()}
         except Exception:
             return {"error": "illisible"}
 

@@ -73,6 +73,21 @@ class ApnsVoip:
         # environnement (production / sandbox) qui a marché pour un jeton
         self._env_of = {}
 
+    def missing(self):
+        """Ce qui manque (sans aucune valeur secrète), pour /admin/health."""
+        out = []
+        if not _LIBS_OK:
+            out.append("paquets httpx/PyJWT")
+        if not self._key:
+            out.append("fichier .p8 (/etc/secrets/Authkey.p8)")
+        if not self.key_id:
+            out.append("APNS_KEY_ID")
+        if not self.team_id:
+            out.append("APNS_TEAM_ID")
+        if not self.bundle_id:
+            out.append("APNS_BUNDLE_ID")
+        return out
+
     def configured(self):
         return bool(_LIBS_OK and self._key and self.key_id and self.team_id
                     and self.bundle_id)
