@@ -226,6 +226,103 @@ def _build_events(old_txs, new_txs, total_paid):
     return events
 
 
+# --------------------------------------------------------------------
+# AUTRES FRAIS (frais d'examen, uniforme…, par tranches ou par mois) :
+# même règle que le minerval, on AJOUTE les paiements inconnus (par id),
+# on ne supprime ni ne modifie jamais rien.
+# --------------------------------------------------------------------
+
+_AFR_CHAMPS = (
+    'id', 'autreFraisId', 'autreFraisNom', 'eleveId', 'montant', 'date',
+    'enregistrePar', 'trancheId', 'trancheNom', 'trancheNumero',
+    'trancheTotal', 'saisieLibre', 'eleveNom', 'eleveClasse', 'eleveSection',
+)
+
+
+def _annee_valide(annee):
+    a = str(annee or '').strip()
+    if len(a) == 9 and a[4] == '-' and a[:4].isdigit() and a[5:].isdigit():
+        return a
+    return ''
+
+
+def _fusionner_autres_frais(saved, eleve_id, annee, paiements_in):
+    """Ajoute dans saved['autresFraisPaiementsByYear'][annee] les paiements
+    de CET élève que le serveur ne connaît pas encore (par id). Jamais de
+    suppression ni de modification ; un paiement annulé
+    (paiementsAutresFraisAnnules) n'est jamais réajouté.
+    Retourne la liste des paiements ajoutés."""
+    annee = _annee_valide(annee)
+    if not annee or not isinstance(paiements_in, list):
+        return []
+    by_year = saved.get('autresFraisPaiementsByYear')
+    if by_year is None:
+        by_year = {}
+    if not isinstance(by_year, dict):
+        return []
+    liste = by_year.get(annee)
+    if liste is None:
+        liste = []
+    if not isinstance(liste, list):
+        return []
+    annules = {str(x) for x in (saved.get('paiementsAutresFraisAnnules')
+                                or []) if x}
+    connus = {str(p.get('id')) for p in liste
+              if isinstance(p, dict) and p.get('id')}
+    sid = str(eleve_id or '').strip().upper()
+    ajoutes = []
+    for p in paiements_in:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get('id') or '').strip()
+        if not pid or pid in connus or pid in annules:
+            continue
+        if str(p.get('eleveId') or '').strip().upper() != sid:
+            continue  # jamais le paiement d'un autre élève
+        if not str(p.get('autreFraisId') or '').strip():
+            continue
+        montant = _num(p.get('montant'))
+        if not (0 < montant < 1e10):
+            continue
+        propre = {k: p[k] for k in _AFR_CHAMPS if k in p}
+        propre['id'] = pid
+        propre['montant'] = montant
+        liste.append(propre)
+        connus.add(pid)
+        ajoutes.append(propre)
+    if ajoutes:
+        by_year[annee] = liste
+        saved['autresFraisPaiementsByYear'] = by_year
+    return ajoutes
+
+
+def _events_autres_frais(ajoutes):
+    """[(kind, titre, message, client_id)] : un message par paiement
+    d'autres frais ajouté (seulement les récents : pas d'avalanche lors
+    d'un premier envoi)."""
+    events = []
+    for p in ajoutes:
+        if not _is_recent(p):
+            continue
+        nom = str(p.get('autreFraisNom') or '').strip() or "autres frais"
+        tranche = str(p.get('trancheNom') or '').strip()
+        try:
+            num = int(p.get('trancheNumero') or 0)
+            tot = int(p.get('trancheTotal') or 0)
+        except (TypeError, ValueError):
+            num, tot = 0, 0
+        detail = ""
+        if tranche:
+            detail = f" ({tranche}" + (f", {num}/{tot}" if num and tot else "") + ")"
+        msg = (f"Un paiement de {_fc(_num(p.get('montant')))} a été "
+               f"enregistré pour « {nom} »{detail}.")
+        events.append((
+            "afr_added", "Paiement reçu", msg,
+            "afr_" + hashlib.sha1(str(p['id']).encode('utf-8'))
+            .hexdigest()[:16]))
+    return events
+
+
 def _same_state(old_paid, old_txs, new_paid, new_txs):
     op = {str(k): round(_num(v), 2) for k, v in (old_paid or {}).items()}
     np_ = {str(k): round(_num(v), 2) for k, v in new_paid.items()}
@@ -383,17 +480,26 @@ def register_payment_sync(app, deps):
                         t for t in new_txs
                         if f"{cle_eleve}|{str(t.get('id') or '').strip()}"
                         not in supprimees]
+                    # 💸 Autres frais (par tranches ou par mois) : ajouts
+                    # seulement, jamais de suppression.
+                    afr_ajoutes = _fusionner_autres_frais(
+                        saved, cle_eleve, snap.get('autres_frais_annee'),
+                        snap.get('autres_frais_paiements'))
+                    events = _events_autres_frais(afr_ajoutes)
+
                     old_txs = e.get('transactions') or []
                     fusion, ajoutees = _fusionner_ajouts(old_txs, new_txs)
-                    if not ajoutees:
+                    if not ajoutees and not afr_ajoutes:
                         done.append(sid)
                         continue
 
-                    new_paid = _paid_apres_fusion(e.get('paid') or {}, fusion)
-                    events = _build_events(old_txs, fusion,
-                                           sum(new_paid.values()))
-                    e['transactions'] = fusion
-                    e['paid'] = new_paid
+                    if ajoutees:
+                        new_paid = _paid_apres_fusion(e.get('paid') or {},
+                                                      fusion)
+                        events = _build_events(
+                            old_txs, fusion, sum(new_paid.values())) + events
+                        e['transactions'] = fusion
+                        e['paid'] = new_paid
                     changed_ids.append(sid)
                     done.append(sid)
                     if events:
