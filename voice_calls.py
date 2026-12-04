@@ -33,6 +33,9 @@ import secrets
 import threading
 import time
 import urllib.request
+import uuid
+
+from apns_voip import get_apns, OK as APNS_OK
 
 logger = logging.getLogger("edupay.calls")
 
@@ -271,6 +274,35 @@ def register_voice_calls(app, deps):
             notify_parents(c["school_code"], [entry])
 
     # ------------------------------------------------------------------
+    # 📞 Faire sonner : iPhone avec jeton VoIP → écran d'appel CallKit
+    # (notification VoIP Apple) ; sinon (Android, ancienne app) → FCM.
+    # Renvoie le nombre de téléphones joints.
+    # ------------------------------------------------------------------
+    def _ring_devices(tokens, data, expires_at, ttl_sec):
+        apns = get_apns()
+        devs = parent_devices() or {}
+        fcm_tokens, ok = [], 0
+        payload = None
+        for t in tokens:
+            dev = devs.get(t) or {}
+            voip = (dev.get("voip_token") or "").strip()
+            if apns.configured() and voip and dev.get("platform") == "ios":
+                if payload is None:
+                    payload = {k: str(v) for k, v in data.items()
+                               if v is not None}
+                    payload["callkit_id"] = str(
+                        uuid.uuid5(uuid.NAMESPACE_URL, data["call_id"]))
+                    payload["aps"] = {"alert": "Appel de l'école"}
+                if apns.send(voip, payload, expiration=expires_at) == APNS_OK:
+                    ok += 1
+                    continue
+                logger.warning("📞 VoIP impossible : Firebase à la place")
+            fcm_tokens.append(t)
+        if fcm_tokens:
+            ok += _push_to_devices(fcm_tokens, data, ttl_sec=ttl_sec)
+        return ok
+
+    # ------------------------------------------------------------------
     # FCM : données seules, priorité haute (le téléphone sonne même en
     # veille, l'application dessine elle-même l'écran d'appel).
     # ------------------------------------------------------------------
@@ -502,7 +534,7 @@ def register_voice_calls(app, deps):
             if isinstance(res, tuple):
                 return res
             call = res
-            sent = _push_to_devices(call["devices"], {
+            sent = _ring_devices(call["devices"], {
                 "type": "incoming_call",
                 "call_id": call["id"],
                 "school_code": call["school_code"],
@@ -511,7 +543,8 @@ def register_voice_calls(app, deps):
                 "school_name": school_name,
                 "caller_name": caller,
                 "expires_at": int(call["created_at"] + RING_TIMEOUT_SEC),
-            }, ttl_sec=RING_TIMEOUT_SEC)
+            }, int(call["created_at"] + RING_TIMEOUT_SEC),
+                ttl_sec=RING_TIMEOUT_SEC)
             if sent == 0:
                 def fail(store):
                     c = store["calls"].get(call["id"])
@@ -751,7 +784,8 @@ def register_voice_calls(app, deps):
             return {"active_calls": active,
                     "turn_configured": bool(
                         os.environ.get("CF_TURN_KEY_ID")
-                        or os.environ.get("TURN_URLS"))}
+                        or os.environ.get("TURN_URLS")),
+                    "apns_voip_configured": get_apns().configured()}
         except Exception:
             return {"error": "illisible"}
 

@@ -3966,6 +3966,10 @@ def parent_register_device():
         token    = (data.get('token') or '').strip()
         platform = (data.get('platform') or 'unknown').strip()
         children = _clean_children(data.get('children'))
+        # 📞 iPhone : jeton VoIP (PushKit) pour l'écran d'appel CallKit
+        voip_token = (data.get('voip_token') or '').strip().lower()
+        if not re.fullmatch(r'[0-9a-f]{32,200}', voip_token):
+            voip_token = ''
         if not token:
             return jsonify({"error": "Token manquant"}), 400
 
@@ -3977,6 +3981,8 @@ def parent_register_device():
                     "children":   children,
                     "updated_at": _utc_now_iso(),
                 }
+                if voip_token:
+                    devices[token]["voip_token"] = voip_token
             else:
                 devices.pop(token, None)
             _save_json_atomic(PARENT_DEVICES_FILE, devices)

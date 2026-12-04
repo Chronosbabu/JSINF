@@ -1,3 +1,5 @@
 Flask
 Werkzeug
 firebase-admin
+httpx[http2]
+PyJWT[crypto]
