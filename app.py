@@ -29,6 +29,7 @@ from voice_calls import register_voice_calls
 # ✍️ « écrit… » dans la messagerie
 from chat_typing import register_chat_typing
 from device_auth import register_device_auth
+from access_cut import register_access_cut
 
 app = Flask(__name__)
 
@@ -119,6 +120,7 @@ SYSTEM_FILES = {
     'voice_calls.json',         # 📞 APPELS AUDIO
     'chat_typing.json',         # ✍️ « écrit… »
     'device_auth.json',         # 🔐 appareils de confiance
+    'access_cuts.json',         # ⛔ accès à la gestion coupé par l'admin
 }
 
 logging.basicConfig(
@@ -1429,6 +1431,9 @@ def _add_cors_headers(response):
 
 @app.before_request
 def _log_incoming_request():
+    # ⛔ vérification de l'accès toutes les quelques secondes : pas de log.
+    if request.path == '/school/access_status':
+        return
     logger.info(
         "→ %s %s | IP=%s",
         request.method, request.path, request.remote_addr,
@@ -1690,6 +1695,8 @@ def list_schools():
             "activated_at":  s.get('activated_at'),
             "subscription":  _compute_subscription_status(s),
             "recovered":     s.get('recovered', False),
+            "access_cut":    _access_cut["is_cut"](sc),
+            "access_cut_at": _access_cut["entry"](sc).get('cut_at'),
         } for sc, s in schools.items()]
         return jsonify({"schools": summary, "total": len(summary)}), 200
     except Exception as e:
@@ -2704,6 +2711,7 @@ def verify_password():
                 return jsonify({
                     "valid":        True,
                     "subscription": subscription,
+                    "access_cut":   _access_cut["is_cut"](school_code),
                     "school_name": saved_data.get('config', {}).get('schoolName', school_code),
                 }), 200
             _device_auth["note_failure"](school_code)
@@ -2726,6 +2734,7 @@ def check_subscription():
         if not school:
             return jsonify({"error": "École introuvable"}), 404
         status = _compute_subscription_status(school)
+        status["access_cut"] = _access_cut["is_cut"](school_code)
         return jsonify(status), 200
     except Exception as e:
         logger.exception("Erreur check_subscription")
@@ -5658,6 +5667,18 @@ _device_auth = register_device_auth(app, {
     "pw_equal":          _pw_equal,
     "firebase_ready":    _firebase_ready,
     "admin_password":    ADMIN_PASSWORD,
+})
+
+# ⛔ Coupure de l'accès à la gestion par l'administrateur EduPay —
+# routes /school/access_status, /admin/set_access_cut, /admin/list_access_cuts
+# et refus des routes de gestion d'une école coupée.
+_access_cut = register_access_cut(app, {
+    "data_dir":          DATA_DIR,
+    "lock_cls":          _ReentrantFileLock,
+    "load_json":         _load_json,
+    "save_json_atomic":  _save_json_atomic,
+    "find_school_entry": _find_school_entry,
+    "admin_ok":          lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
 })
 
 _sync_orphan_schools()
