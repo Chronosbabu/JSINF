@@ -345,7 +345,7 @@ def register_exams(app, deps):
         if (request.content_length or 0) > MAX_EXAM_REQUEST_BYTES:
             return jsonify({"error": "Examen trop lourd (trop d'images). "
                                      "Retirez ou réduisez des images."}), 413
-        school, teacher, _ = _teacher_from_token()
+        school, teacher, store = _teacher_from_token()
         if teacher is None:
             return _deny_teacher()
         body = request.get_json(silent=True) or {}
@@ -378,6 +378,10 @@ def register_exams(app, deps):
             exam["school_code"] = school.upper()
             exam["teacher_id"] = teacher["id"]
             exam["teacher_nom"] = teacher.get("nom", "")
+            # noms imprimés sur la feuille : ceux enregistrés par l'école
+            exam["enseignant"] = teacher.get("nom", "")
+            if store[school].get("school_name"):
+                exam["ecole"] = store[school]["school_name"]
             exam["statut"] = "nouveau"
             exam["remarque"] = ""
             exam["version"] = (old or {}).get("version", 0) + 1
