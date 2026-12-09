@@ -30,6 +30,7 @@ from voice_calls import register_voice_calls
 from chat_typing import register_chat_typing
 from device_auth import register_device_auth
 from access_cut import register_access_cut
+from exams import register_exams
 
 app = Flask(__name__)
 
@@ -5679,6 +5680,17 @@ _access_cut = register_access_cut(app, {
     "save_json_atomic":  _save_json_atomic,
     "find_school_entry": _find_school_entry,
     "admin_ok":          lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
+})
+
+# 📝 Examens : application des enseignants ⇄ page « Examens » de l'école
+# (données dans DATA_DIR/exams/, voir exams.py).
+_exams = register_exams(app, {
+    "data_dir":          DATA_DIR,
+    "lock_cls":          _ReentrantFileLock,
+    "load_json":         _load_json,
+    "save_json_atomic":  _save_json_atomic,
+    "valid_school_code": _valid_school_code,
+    "school_path":       _school_path,
 })
 
 _sync_orphan_schools()
