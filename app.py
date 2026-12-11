@@ -30,6 +30,7 @@ from voice_calls import register_voice_calls
 from chat_typing import register_chat_typing
 from device_auth import register_device_auth
 from access_cut import register_access_cut
+from announcements import register_announcements
 from exams import register_exams
 
 app = Flask(__name__)
@@ -122,6 +123,7 @@ SYSTEM_FILES = {
     'chat_typing.json',         # ✍️ « écrit… »
     'device_auth.json',         # 🔐 appareils de confiance
     'access_cuts.json',         # ⛔ accès à la gestion coupé par l'admin
+    'announcements.json',       # 📢 annonces de l'admin aux écoles
 }
 
 logging.basicConfig(
@@ -5679,6 +5681,20 @@ _access_cut = register_access_cut(app, {
     "load_json":         _load_json,
     "save_json_atomic":  _save_json_atomic,
     "find_school_entry": _find_school_entry,
+    "admin_ok":          lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
+})
+
+# 📢 Annonces de l'administrateur EduPay aux écoles (boîte de dialogue à
+# lire obligatoirement dans l'application de l'école, voir announcements.py).
+_announcements = register_announcements(app, {
+    "data_dir":          DATA_DIR,
+    "lock_cls":          _ReentrantFileLock,
+    "load_json":         _load_json,
+    "save_json_atomic":  _save_json_atomic,
+    "find_school_entry": _find_school_entry,
+    "list_school_codes": lambda: [
+        sc for sc, s in (_load_json(SCHOOLS_FILE, {}) or {}).items()
+        if isinstance(s, dict) and s.get('activated', False)],
     "admin_ok":          lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
 })
 
