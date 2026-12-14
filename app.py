@@ -1221,6 +1221,32 @@ def _get_required_for_month(config, section, mois, classe=None):
     return MONTANT_SECOURS_NON_CONFIGURE
 
 
+# ============================================================================
+# ⚡ ÉLÈVES SORTIS (abandon, renvoi, déménagement…) — même règle que
+# l'application de l'école (frais_scolaires.dart : moisApresSortie,
+# requisPourMois). Après son dernier mois fréquenté, un élève sorti ne doit
+# plus rien : le montant requis d'un mois est ce qu'il avait déjà payé.
+# Aucun nouveau paiement ne peut être lancé pour lui.
+# ============================================================================
+def _eleve_sorti(eleve):
+    return isinstance(eleve, dict) and eleve.get('sorti') is True
+
+
+def _mois_apres_sortie(eleve, mois):
+    if not _eleve_sorti(eleve) or mois not in MONTHS:
+        return False
+    dernier = eleve.get('sortieDernierMois') or ''
+    idx_dernier = MONTHS.index(dernier) if dernier in MONTHS else -1
+    return MONTHS.index(mois) > idx_dernier
+
+
+def _message_eleve_sorti(eleve):
+    motif = (eleve.get('sortieMotif') or 'sorti').strip().lower()
+    return (f"Cet élève n'est plus inscrit à l'école ({motif}). "
+            "Aucun paiement ne peut être fait pour lui. "
+            "Contactez l'école.")
+
+
 def _required_for_student_month(config, eleve, mois):
     """Montant requis d'un mois pour UN élève.
     ⚠️ Copie EXACTE de FraisScolaires.getRequiredForMonthForEleve :
@@ -1228,6 +1254,9 @@ def _required_for_student_month(config, eleve, mois):
       2. montant mensuel personnalisé de l'élève (réduction, bourse…)
       3. sinon la règle classe / section ci-dessus."""
     eleve = eleve if isinstance(eleve, dict) else {}
+    # ⚡ Élève sorti : après son départ, rien n'est dû (requis = déjà payé).
+    if _mois_apres_sortie(eleve, mois):
+        return _to_float((eleve.get('paid') or {}).get(mois)) or 0.0
     perso_mois = eleve.get('exceptionsMoisPersonnalisees') or {}
     if isinstance(perso_mois, dict) and mois in perso_mois:
         v = _to_float(perso_mois[mois])
@@ -2363,6 +2392,12 @@ def parent_get_payment_history():
                     "classe":             e.get('classe', ''),
                     "section":            e.get('section', ''),
                     "current_year":       current_year,
+                    # ⚡ Élève sorti (abandon, renvoi…).
+                    "sorti":              _eleve_sorti(e),
+                    "sortie_motif":       e.get('sortieMotif', '')
+                                          if _eleve_sorti(e) else '',
+                    "sortie_dernier_mois": e.get('sortieDernierMois', '')
+                                           if _eleve_sorti(e) else '',
                 }), 200
 
         return jsonify({"error": "Élève introuvable"}), 404
@@ -2396,6 +2431,8 @@ def parent_preview_payment():
              if e.get('id', '').upper() == student_id), None)
         if eleve is None:
             return jsonify({"error": "Élève introuvable"}), 404
+        if _eleve_sorti(eleve):
+            return jsonify({"error": _message_eleve_sorti(eleve)}), 403
 
         distribution = _distribute_payment(config, eleve, start_mois, amount)
         total_covered = sum(d['amount'] for d in distribution)
@@ -2448,6 +2485,9 @@ def _store_pending_mobile_payment(data):
                  if e.get('id', '').upper() == student_id), None)
             if eleve is None:
                 return jsonify({"error": "Élève introuvable"}), 404
+            # ⚡ Élève sorti : aucun nouveau paiement.
+            if _eleve_sorti(eleve):
+                return jsonify({"error": _message_eleve_sorti(eleve)}), 403
 
             if not month_entries:
                 if not start_mois or not total_amount:
@@ -3307,6 +3347,9 @@ def submit_autre_frais_payment():
              if e.get('id') == eleve_id), None)
         if eleve is None:
             return jsonify({"error": "Élève introuvable"}), 404
+        # ⚡ Élève sorti : aucun nouveau paiement.
+        if _eleve_sorti(eleve):
+            return jsonify({"error": _message_eleve_sorti(eleve)}), 403
 
         payment_id = (
             f"afr_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
