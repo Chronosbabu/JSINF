@@ -31,6 +31,7 @@ from chat_typing import register_chat_typing
 from device_auth import register_device_auth
 from access_cut import register_access_cut
 from announcements import register_announcements
+from parent_opens import register_parent_opens
 from exams import register_exams
 
 app = Flask(__name__)
@@ -124,6 +125,8 @@ SYSTEM_FILES = {
     'device_auth.json',         # 🔐 appareils de confiance
     'access_cuts.json',         # ⛔ accès à la gestion coupé par l'admin
     'announcements.json',       # 📢 annonces de l'admin aux écoles
+    'parent_opens.json',        # 📱 ouvertures de l'app des parents par jour
+    'parent_online.json',       # 📱 parents dans l'app en ce moment
 }
 
 logging.basicConfig(
@@ -2338,6 +2341,7 @@ def parent_get_payment_history():
 
         for e in year_data.get('eleves', []):
             if e.get('id', '').upper() == student_id:
+                _parent_opens["note"](school_code, student_id)
                 return jsonify({
                     "paid":               e.get('paid', {}),
                     "transactions":       e.get('transactions', []),
@@ -4782,6 +4786,8 @@ def parent_conversations_summary():
     try:
         data     = request.get_json(silent=True) or {}
         children = _clean_children(data.get('children'))
+        for c in children:
+            _parent_opens["note"](c['school_code'], c['student_id'])
         store    = _read_messages_store()
         summaries, total, total_urgent = [], 0, 0
         for c in children:
@@ -5707,6 +5713,39 @@ _exams = register_exams(app, {
     "save_json_atomic":  _save_json_atomic,
     "valid_school_code": _valid_school_code,
     "school_path":       _school_path,
+})
+
+# 📱 Ouvertures de l'application des parents par jour (voir parent_opens.py).
+def _parent_opens_school_info(code):
+    """(nom de l'école, {ID élève: (nom complet, classe)}) — année en cours."""
+    _, data, err = _open_school(code)
+    if err or not isinstance(data, dict):
+        return code.upper(), {}
+    year = data.get('history', {}).get(data.get('currentYear', ''), {}) or {}
+    eleves = {}
+    for e in year.get('eleves', []) or []:
+        if not isinstance(e, dict):
+            continue
+        nom = ' '.join(p for p in (str(e.get(k) or '').strip()
+                                   for k in ('nom', 'postNom', 'prenom')) if p)
+        eleves[str(e.get('id', '')).upper()] = (
+            nom, str(e.get('classe') or ''))
+    nom_ecole = (data.get('config', {}) or {}).get('schoolName') or code.upper()
+    return nom_ecole, eleves
+
+
+_parent_opens = register_parent_opens(app, {
+    "data_dir":         DATA_DIR,
+    "lock_cls":         _ReentrantFileLock,
+    "load_json":        _load_json,
+    "save_json_atomic": _save_json_atomic,
+    "school_exists":    lambda sc: os.path.exists(_school_path(sc)),
+    "school_info":      _parent_opens_school_info,
+    "list_schools":     lambda: [
+        (sc.lower(), (s.get('school_name') or sc))
+        for sc, s in (_load_json(SCHOOLS_FILE, {}) or {}).items()
+        if isinstance(s, dict) and s.get('activated', False)],
+    "admin_ok":         lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
 })
 
 _sync_orphan_schools()
