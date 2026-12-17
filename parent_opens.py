@@ -27,12 +27,24 @@ ouverte interroge le serveur toutes les 15 s). Petit fichier à part,
 parent_online.json {"code|ID": horodatage}, écrit au plus une fois par
 minute et par enfant (fonctionne même avec plusieurs processus serveur).
 
+📞 TÉLÉPHONES (compteur à part) : un téléphone qui suit 4 enfants compte
+pour 4 « parents » ci-dessus, mais pour 1 seul téléphone ici. Le téléphone
+est reconnu, dans POST /parent/conversations_summary :
+  • par le numéro anonyme « phone_id » que la nouvelle version de l'app
+    envoie (exact) ;
+  • sinon (anciennes versions) par la liste des enfants qu'il suit : deux
+    téléphones qui suivent exactement les mêmes enfants comptent pour un.
+On ne garde qu'une empreinte (sha256) de ce numéro, jamais le numéro.
+Stockage : clés "phones" / "phone_last_seen" de parent_opens.json et
+phone_online.json {empreinte: {"t": horodatage, "s": [codes écoles]}}.
+
 Route :
   POST /admin/parent_opens {admin_password, day?: "AAAA-MM-JJ",
                             school_code?: "XXX", days?: 7}
 """
 
 import datetime
+import hashlib
 import logging
 import os
 import re
@@ -42,6 +54,8 @@ logger = logging.getLogger("edupay")
 
 PARENT_OPENS_FILE_NAME = "parent_opens.json"
 PARENT_ONLINE_FILE_NAME = "parent_online.json"
+PHONE_ONLINE_FILE_NAME = "phone_online.json"
+MAX_PHONES_PER_DAY = 50000
 ONLINE_WINDOW_SECONDS = 2 * 60     # « en ce moment » = vu depuis 2 min
 ONLINE_WRITE_SECONDS = 60          # au plus une écriture / min / enfant
 
@@ -56,6 +70,7 @@ UTC_OFFSET_HOURS = float(os.environ.get("PARENT_OPENS_UTC_OFFSET", "2"))
 _ID_RE = re.compile(r"^[A-Z0-9_\-]{1,40}$")
 _SC_RE = re.compile(r"^[a-z0-9_\-]{1,60}$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PHONE_ID_RE = re.compile(r"^[A-Za-z0-9\-]{8,64}$")
 
 
 def local_day(ts=None):
@@ -83,15 +98,53 @@ def record_hit(store, school_code, student_id, now):
     return nouvelle
 
 
+def phone_key(phone_id, children):
+    """Empreinte du téléphone : son numéro anonyme s'il est valide, sinon la
+    liste triée de ses enfants ("code|ID"). None si rien d'utilisable. Pure."""
+    pid = (phone_id or "").strip() if isinstance(phone_id, str) else ""
+    if _PHONE_ID_RE.match(pid):
+        brut = "id:" + pid
+    else:
+        cles = sorted({f"{c['school_code']}|{c['student_id']}"
+                       for c in children or []})
+        if not cles:
+            return None
+        brut = "set:" + ",".join(cles)
+    return hashlib.sha256(brut.encode("utf-8")).hexdigest()[:24]
+
+
+def record_phone_hit(store, key, schools, now):
+    """Passage d'un téléphone. Retourne True si c'est une nouvelle ouverture.
+    Les écoles de ses enfants sont gardées pour le compter dans chaque école.
+    Pure (testée seule)."""
+    phones = store.setdefault("phones", {})
+    last = store.setdefault("phone_last_seen", {})
+    prev = last.get(key)
+    nouvelle = not isinstance(prev, (int, float)) or now - prev > SESSION_GAP_SECONDS
+    last[key] = int(now)
+    jour = phones.setdefault(local_day(now), {})
+    if key not in jour and len(jour) >= MAX_PHONES_PER_DAY:
+        return nouvelle
+    entree = jour.setdefault(key, {"n": 0, "s": []})
+    if nouvelle or not entree["n"]:
+        entree["n"] = int(entree.get("n", 0)) + 1
+    entree["s"] = sorted(set(entree.get("s", [])) | set(schools))[:20]
+    return nouvelle
+
+
 def purge(store, now):
     limite = local_day(now - KEEP_DAYS * 86400)
     days = store.get("days", {})
     for d in [d for d in days if d < limite]:
         days.pop(d, None)
-    last = store.get("last_seen", {})
-    for k in [k for k, v in last.items()
-              if not isinstance(v, (int, float)) or now - v > KEEP_DAYS * 86400]:
-        last.pop(k, None)
+    phones = store.get("phones", {})
+    for d in [d for d in phones if d < limite]:
+        phones.pop(d, None)
+    for nom in ("last_seen", "phone_last_seen"):
+        last = store.get(nom, {})
+        for k in [k for k, v in last.items()
+                  if not isinstance(v, (int, float)) or now - v > KEEP_DAYS * 86400]:
+            last.pop(k, None)
 
 
 def online_now(online, now, school_code=None):
@@ -105,6 +158,48 @@ def online_now(online, now, school_code=None):
             continue
         res.setdefault(sc, []).append(sid)
     return res
+
+
+def phones_online(online, now, school_code=None):
+    """{code école: nombre de téléphones vus depuis 2 min} et le nombre total
+    de téléphones (un téléphone de 2 écoles ne compte qu'une fois). Pure."""
+    par_ecole, total = {}, 0
+    for v in (online or {}).values():
+        if not isinstance(v, dict):
+            continue
+        ts = v.get("t")
+        if not isinstance(ts, (int, float)) or now - ts > ONLINE_WINDOW_SECONDS:
+            continue
+        ecoles = [e for e in v.get("s", []) if isinstance(e, str)]
+        if school_code:
+            ecoles = [e for e in ecoles if e == school_code]
+            if not ecoles:
+                continue
+        total += 1
+        for e in ecoles:
+            par_ecole[e] = par_ecole.get(e, 0) + 1
+    return par_ecole, total
+
+
+def phones_summary(phones_of_day, school_code=None):
+    """({code école: (téléphones, ouvertures)}, téléphones, ouvertures) pour un
+    jour ; les totaux comptent chaque téléphone une seule fois. Pure."""
+    par_ecole, tel, ouv = {}, 0, 0
+    for v in (phones_of_day or {}).values():
+        if not isinstance(v, dict):
+            continue
+        n = int(v.get("n", 0) or 0)
+        ecoles = [e for e in v.get("s", []) if isinstance(e, str)]
+        if school_code:
+            ecoles = [e for e in ecoles if e == school_code]
+            if not ecoles:
+                continue
+        tel += 1
+        ouv += n
+        for e in ecoles:
+            t, o = par_ecole.get(e, (0, 0))
+            par_ecole[e] = (t + 1, o + n)
+    return par_ecole, tel, ouv
 
 
 def register_parent_opens(app, deps):
@@ -124,6 +219,18 @@ def register_parent_opens(app, deps):
     online_lock = deps["lock_cls"](os.path.join(data_dir, "parent_online.lock"))
     _memo = {}  # "code|ID" -> dernier passage connu de CE processus
     _memo_online = {}  # "code|ID" -> dernière écriture de présence
+    phone_online_path = os.path.join(data_dir, PHONE_ONLINE_FILE_NAME)
+    phone_online_lock = deps["lock_cls"](
+        os.path.join(data_dir, "phone_online.lock"))
+    _memo_phone = {}         # empreinte -> dernier passage connu
+    _memo_phone_online = {}  # empreinte -> dernière écriture de présence
+
+    def _load_phone_online():
+        try:
+            d = load_json(phone_online_path, {})
+        except Exception:
+            d = {}
+        return d if isinstance(d, dict) else {}
 
     def _load_online():
         try:
@@ -157,8 +264,9 @@ def register_parent_opens(app, deps):
             data = {}
         if not isinstance(data.get("days"), dict):
             data["days"] = {}
-        if not isinstance(data.get("last_seen"), dict):
-            data["last_seen"] = {}
+        for k in ("last_seen", "phones", "phone_last_seen"):
+            if not isinstance(data.get(k), dict):
+                data[k] = {}
         return data
 
     def note(school_code, student_id):
@@ -189,6 +297,52 @@ def register_parent_opens(app, deps):
         except Exception:
             logger.exception("parent_opens : note")
 
+    def note_phone(phone_id, children):
+        """Appelé par /parent/conversations_summary avec les enfants suivis
+        (déjà nettoyés : school_code en minuscules, student_id en majuscules)
+        et le numéro anonyme du téléphone s'il y en a un. Ne lève jamais."""
+        try:
+            children = [c for c in (children or [])
+                        if _SC_RE.match(c.get("school_code", ""))
+                        and _ID_RE.match(c.get("student_id", ""))]
+            key = phone_key(phone_id, children)
+            if key is None:
+                return
+            ecoles = sorted({c["school_code"] for c in children})
+            ecoles = [e for e in ecoles if school_exists(e)]
+            if not ecoles:
+                return
+            now = time.time()
+
+            prev_on = _memo_phone_online.get(key)
+            if prev_on is None or now - prev_on >= ONLINE_WRITE_SECONDS:
+                with phone_online_lock:
+                    d = _load_phone_online()
+                    d[key] = {"t": int(now), "s": ecoles}
+                    for k in [k for k, v in d.items()
+                              if not isinstance(v, dict)
+                              or not isinstance(v.get("t"), (int, float))
+                              or now - v["t"] > 10 * 60]:
+                        d.pop(k, None)
+                    save_json(phone_online_path, d)
+                _memo_phone_online[key] = now
+
+            prev = _memo_phone.get(key)
+            if prev is not None and now - prev < MEMORY_REFRESH_SECONDS:
+                _memo_phone[key] = now
+                return
+            with lock:
+                store = _load()
+                record_phone_hit(store, key, ecoles, now)
+                purge(store, now)
+                save_json(path, store)
+            _memo_phone[key] = now
+            for m in (_memo_phone, _memo_phone_online):
+                if len(m) > 50000:
+                    m.clear()
+        except Exception:
+            logger.exception("parent_opens : note_phone")
+
     @app.route('/admin/parent_opens', methods=['POST'])
     def admin_parent_opens():
         data = request.get_json(silent=True) or {}
@@ -208,10 +362,16 @@ def register_parent_opens(app, deps):
         days = store["days"]
         with online_lock:
             en_ligne = online_now(_load_online(), time.time(), only or None)
+        with phone_online_lock:
+            tel_en_ligne, total_tel_en_ligne = phones_online(
+                _load_phone_online(), time.time(), only or None)
+        phones = store["phones"]
+        tel_jour, total_tel, total_tel_ouv = phones_summary(
+            phones.get(day, {}), only or None)
 
         noms = dict(list_schools())
         codes = sorted(set(noms) | set(days.get(day, {}).keys())
-                       | set(en_ligne))
+                       | set(en_ligne) | set(tel_jour) | set(tel_en_ligne))
         if only:
             codes = [c for c in codes if c.lower() == only]
 
@@ -219,6 +379,8 @@ def register_parent_opens(app, deps):
         d0 = datetime.datetime.strptime(day, "%Y-%m-%d")
         periode = [(d0 - datetime.timedelta(days=i)).strftime("%Y-%m-%d")
                    for i in range(nb_days - 1, -1, -1)]
+        tel_periode = {j: phones_summary(phones.get(j, {}), only or None)[0]
+                       for j in periode}
 
         ecoles = []
         for sc in codes:
@@ -248,14 +410,19 @@ def register_parent_opens(app, deps):
                 "ouvertures": sum(p["ouvertures"] for p in parents),
                 "en_ligne": len(maintenant),
                 "en_ligne_detail": maintenant,
+                "telephones": tel_jour.get(sc, (0, 0))[0],
+                "telephones_ouvertures": tel_jour.get(sc, (0, 0))[1],
+                "telephones_en_ligne": tel_en_ligne.get(sc, 0),
                 "detail": parents,
                 "par_jour": [{
                     "day": j,
                     "parents": len(days.get(j, {}).get(sc, {})),
                     "ouvertures": sum(days.get(j, {}).get(sc, {}).values()),
+                    "telephones": tel_periode[j].get(sc, (0, 0))[0],
                 } for j in periode],
             })
-        ecoles.sort(key=lambda e: (-e["en_ligne"], -e["ouvertures"],
+        ecoles.sort(key=lambda e: (-e["en_ligne"], -e["telephones_en_ligne"],
+                                   -e["ouvertures"],
                                    e["school_code"]))
         return jsonify({
             "day": day,
@@ -266,7 +433,10 @@ def register_parent_opens(app, deps):
             "total_parents": sum(e["parents"] for e in ecoles),
             "total_ouvertures": sum(e["ouvertures"] for e in ecoles),
             "total_en_ligne": sum(e["en_ligne"] for e in ecoles),
+            "total_telephones": total_tel,
+            "total_telephones_ouvertures": total_tel_ouv,
+            "total_telephones_en_ligne": total_tel_en_ligne,
             "en_ligne_minutes": ONLINE_WINDOW_SECONDS // 60,
         }), 200
 
-    return {"note": note}
+    return {"note": note, "note_phone": note_phone}

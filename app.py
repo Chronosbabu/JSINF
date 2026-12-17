@@ -127,6 +127,7 @@ SYSTEM_FILES = {
     'announcements.json',       # 📢 annonces de l'admin aux écoles
     'parent_opens.json',        # 📱 ouvertures de l'app des parents par jour
     'parent_online.json',       # 📱 parents dans l'app en ce moment
+    'phone_online.json',        # 📱 téléphones dans l'app en ce moment
 }
 
 logging.basicConfig(
@@ -4831,6 +4832,7 @@ def parent_conversations_summary():
         children = _clean_children(data.get('children'))
         for c in children:
             _parent_opens["note"](c['school_code'], c['student_id'])
+        _parent_opens["note_phone"](data.get('phone_id'), children)
         store    = _read_messages_store()
         summaries, total, total_urgent = [], 0, 0
         for c in children:
