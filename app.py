@@ -55,6 +55,10 @@ PROMOTER_PENDING_REQUESTS_FILE  = os.path.join(DATA_DIR, "promoter_pending_reque
 PROMOTER_RESOLVED_REQUESTS_FILE = os.path.join(DATA_DIR, "promoter_resolved_requests.json")
 FCM_TOKENS_FILE             = os.path.join(DATA_DIR, "fcm_tokens.json")
 PARENT_DEVICES_FILE         = os.path.join(DATA_DIR, "parent_devices.json")
+# 🗑️ Codes des écoles supprimées définitivement par l'administrateur :
+# un code présent ici est refusé partout (comme un code invalide), pour
+# qu'aucun ancien ordinateur ne puisse recréer l'école en sauvegardant.
+DELETED_SCHOOLS_FILE        = os.path.join(DATA_DIR, "deleted_schools.json")
 
 # Dossier de l'HISTORIQUE des sauvegardes (un sous-dossier par école).
 # Ce dossier n'est pas un fichier .json : il n'apparaît donc dans aucune
@@ -128,6 +132,7 @@ SYSTEM_FILES = {
     'parent_opens.json',        # 📱 ouvertures de l'app des parents par jour
     'parent_online.json',       # 📱 parents dans l'app en ce moment
     'phone_online.json',        # 📱 téléphones dans l'app en ce moment
+    'deleted_schools.json',     # 🗑️ écoles supprimées définitivement
 }
 
 logging.basicConfig(
@@ -250,10 +255,40 @@ _SCHOOL_CODE_RE = re.compile(r'^[\w-]{1,40}$')
 _INVALID_SCHOOL_PATH = os.path.join(DATA_DIR, "__invalid_school_code__.json")
 
 
+_deleted_schools_cache = {"sig": None, "codes": frozenset()}
+_deleted_schools_cache_lock = threading.Lock()
+
+
+def _deleted_school_codes():
+    """Codes (en MAJUSCULES) des écoles supprimées définitivement."""
+    try:
+        st = os.stat(DELETED_SCHOOLS_FILE)
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return frozenset()
+    with _deleted_schools_cache_lock:
+        if _deleted_schools_cache["sig"] == sig:
+            return _deleted_schools_cache["codes"]
+    try:
+        with open(DELETED_SCHOOLS_FILE, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+        codes = frozenset(str(c).strip().upper() for c in (raw or {}).keys())
+    except Exception:
+        # Fichier illisible : on garde la dernière liste connue (jamais vide
+        # par erreur, sinon une école supprimée pourrait revenir).
+        logger.exception("deleted_schools.json illisible")
+        return _deleted_schools_cache["codes"]
+    with _deleted_schools_cache_lock:
+        _deleted_schools_cache["sig"] = sig
+        _deleted_schools_cache["codes"] = codes
+    return codes
+
+
 def _valid_school_code(code):
     code = (code or '').strip()
     return bool(_SCHOOL_CODE_RE.match(code)) and \
-        f"{code.lower()}.json" not in SYSTEM_FILES
+        f"{code.lower()}.json" not in SYSTEM_FILES and \
+        code.upper() not in _deleted_school_codes()
 
 
 def _school_path(code):
@@ -1031,6 +1066,9 @@ def _register_orphan_school_file(school_code, fpath=None):
     if not school_code:
         return False
 
+    if school_code.strip().upper() in _deleted_school_codes():
+        return False
+
     with _DATA_LOCK:
         schools = _load_json(SCHOOLS_FILE, {})
         _, existing = _find_in_schools_dict(schools, school_code)
@@ -1778,6 +1816,10 @@ def backup():
         current_password = data.get('current_password')
 
         with _DATA_LOCK:
+            # École supprimée pendant que cette sauvegarde attendait le
+            # verrou : on n'écrit rien (sinon elle serait recréée).
+            if not _valid_school_code(school_code):
+                return jsonify({"error": "École introuvable"}), 404
             existing = None
             if os.path.exists(filepath):
                 existing = _read_school_json(filepath)
@@ -5792,6 +5834,205 @@ _parent_opens = register_parent_opens(app, {
         if isinstance(s, dict) and s.get('activated', False)],
     "admin_ok":         lambda pwd: _pw_equal(pwd, ADMIN_PASSWORD),
 })
+
+# ====================================================================
+# 🗑️ SUPPRESSION DÉFINITIVE D'UNE ÉCOLE (administrateur EduPay)
+# --------------------------------------------------------------------
+# POST /admin/delete_school
+#   {admin_password, school_code, confirm_code (= school_code),
+#    dry_run (vrai par défaut), allow_recent (faux par défaut)}
+# - dry_run vrai : RIEN n'est modifié, la route dit seulement ce qui
+#   serait supprimé.
+# - Refus si l'école a sauvegardé il y a moins de 7 jours (une école en
+#   service), sauf allow_recent vrai.
+# - Ordre : le code est d'abord inscrit dans deleted_schools.json (plus
+#   aucune route ne l'accepte, un ancien ordinateur ne peut plus la
+#   recréer), puis le fichier, son historique et ses traces sont effacés.
+# - Chaque fichier partagé est modifié sous SON verrou habituel, un verrou
+#   à la fois : les autres écoles ne sont jamais touchées.
+# ====================================================================
+
+_DELETE_RECENT_DAYS = 7
+
+
+def _strip_school_from_store(store, code_up):
+    """Retire d'un fichier partagé tout ce qui appartient à l'école.
+    Retourne le nombre d'éléments retirés (0 = fichier inchangé)."""
+    removed = 0
+    if isinstance(store, dict):
+        for k in list(store.keys()):
+            v = store[k]
+            if str(k).strip().upper() == code_up:
+                del store[k]
+                removed += 1
+            elif isinstance(v, dict) and \
+                    str(v.get('school_code') or '').strip().upper() == code_up:
+                del store[k]
+                removed += 1
+    elif isinstance(store, list):
+        keep = [x for x in store if not (
+            isinstance(x, dict) and
+            str(x.get('school_code') or '').strip().upper() == code_up)]
+        removed = len(store) - len(keep)
+        store[:] = keep
+    return removed
+
+
+def _school_last_activity(fpath):
+    """Date de la dernière sauvegarde envoyée par l'école (_saved_at) ;
+    à défaut, date du fichier."""
+    try:
+        d = _read_school_json(fpath) or {}
+        sa = d.get('_saved_at')
+        if sa:
+            return datetime.datetime.fromisoformat(str(sa)[:26])
+    except Exception:
+        pass
+    try:
+        return datetime.datetime.fromtimestamp(os.path.getmtime(fpath))
+    except OSError:
+        return None
+
+
+@app.route('/admin/delete_school', methods=['POST'])
+def admin_delete_school():
+    try:
+        data = request.get_json(silent=True) or {}
+        if not _pw_equal(data.get('admin_password'), ADMIN_PASSWORD):
+            return jsonify({"error": "Accès refusé"}), 401
+
+        code = (data.get('school_code') or '').strip()
+        code_up = code.upper()
+        if not code or not _SCHOOL_CODE_RE.match(code) or \
+                f"{code.lower()}.json" in SYSTEM_FILES:
+            return jsonify({"error": "Code école invalide"}), 400
+        if (data.get('confirm_code') or '').strip().upper() != code_up:
+            return jsonify({"error": "confirm_code doit être égal au code "
+                                     "de l'école"}), 400
+        dry_run = _as_bool(data.get('dry_run', True))
+        allow_recent = _as_bool(data.get('allow_recent', False))
+
+        fpath = os.path.join(DATA_DIR, f"{code.lower()}.json")
+        bdir = _backup_dir_for(fpath)
+        exams_dir = os.path.join(DATA_DIR, "exams")
+        report = {"school_code": code_up, "dry_run": dry_run,
+                  "deja_supprimee": code_up in _deleted_school_codes(),
+                  "fichier_ecole": os.path.exists(fpath),
+                  "versions_historique": len(_list_snapshots(fpath)),
+                  "fichiers": {}}
+
+        schools = _load_json(SCHOOLS_FILE, {})
+        in_registry = any(str(k).strip().upper() == code_up for k in schools)
+        report["dans_registre"] = in_registry
+        if not report["fichier_ecole"] and not in_registry \
+                and not report["deja_supprimee"]:
+            return jsonify({"error": "École introuvable", **report}), 404
+
+        last = _school_last_activity(fpath) if report["fichier_ecole"] else None
+        report["derniere_activite"] = last.isoformat() if last else None
+        if last and not allow_recent and \
+                (datetime.datetime.now() - last).days < _DELETE_RECENT_DAYS:
+            return jsonify({
+                "error": f"Cette école a été active il y a moins de "
+                         f"{_DELETE_RECENT_DAYS} jours : suppression refusée.",
+                "code": "ECOLE_RECENTE", **report}), 409
+
+        def _purge(lock, files, extra=None):
+            with lock:
+                for path in files:
+                    if not os.path.exists(path):
+                        continue
+                    store = _load_json(path, None)
+                    if store is None:
+                        continue
+                    n = _strip_school_from_store(store, code_up)
+                    if extra:
+                        n += extra(os.path.basename(path), store)
+                    if n:
+                        report["fichiers"][os.path.basename(path)] = n
+                        if not dry_run:
+                            _save_json_atomic(path, store)
+
+        # 1) Registre, fichier, historique et fichiers sous _DATA_LOCK
+        with _DATA_LOCK:
+            if not dry_run:
+                tomb = _load_json(DELETED_SCHOOLS_FILE, {})
+                tomb.setdefault(code_up, {
+                    "deleted_at": datetime.datetime.now().isoformat(),
+                    "school_name": (schools.get(code_up) or {}).get(
+                        'school_name', ''),
+                    "ip": request.remote_addr,
+                })
+                _save_json_atomic(DELETED_SCHOOLS_FILE, tomb)
+                if code_up not in _deleted_school_codes():
+                    raise RuntimeError("liste des écoles supprimées non relue")
+                if os.path.exists(fpath):
+                    os.remove(fpath)
+                if os.path.isdir(bdir):
+                    shutil.rmtree(bdir)
+            _purge(_DATA_LOCK, [
+                SCHOOLS_FILE, KEYS_FILE, IDS_FILE, PENDING_FILE,
+                MOBILE_PAYMENTS_FILE, PENDING_REGISTRATIONS_FILE,
+                PENDING_AUTRES_FRAIS_FILE, ATTENDANCE_FILE,
+                SUBSCRIPTION_KEYS_FILE, PROMOTER_SUMMARY_FILE,
+                PROMOTER_PENDING_REQUESTS_FILE,
+                PROMOTER_RESOLVED_REQUESTS_FILE, FCM_TOKENS_FILE,
+            ])
+
+        # 2) Messagerie et téléphones des parents (verrou de la messagerie)
+        def _parent_children(name, store):
+            if name != os.path.basename(PARENT_DEVICES_FILE):
+                return 0
+            n = 0
+            for dev in store.values():
+                if isinstance(dev, dict) and isinstance(dev.get('children'), list):
+                    before = len(dev['children'])
+                    dev['children'] = [
+                        c for c in dev['children'] if not (
+                            isinstance(c, dict) and
+                            str(c.get('school_code') or '').strip().upper()
+                            == code_up)]
+                    n += before - len(dev['children'])
+            return n
+        _purge(_MSG_LOCK, [MESSAGES_FILE, MESSAGES_SEQ_FLOOR_FILE,
+                           PARENT_DEVICES_FILE], _parent_children)
+
+        # 3) Versions des paiements (verrou du module payment_sync)
+        import payment_sync as _ps
+        with _ps._locked(_ps._VERSIONS_LOCK_FILE):
+            _purge(threading.RLock(), [_ps.PAYMENT_VERSIONS_FILE])
+
+        # 4) Appareils de confiance, coupures d'accès, enseignants
+        _purge(_ReentrantFileLock(os.path.join(DATA_DIR, "device_auth.lock")),
+               [os.path.join(DATA_DIR, "device_auth.json")])
+        _purge(_ReentrantFileLock(os.path.join(DATA_DIR, "access_cuts.lock")),
+               [os.path.join(DATA_DIR, "access_cuts.json")])
+        if os.path.isdir(exams_dir):
+            exams_lock = _ReentrantFileLock(os.path.join(exams_dir, "exams.lock"))
+            _purge(exams_lock, [os.path.join(exams_dir, "teachers.json")])
+            school_exams = os.path.join(exams_dir, code.lower())
+            if os.path.isdir(school_exams):
+                report["fichiers"]["exams/" + code.lower()] = 1
+                if not dry_run:
+                    with exams_lock:
+                        shutil.rmtree(school_exams)
+
+        if not dry_run:
+            logger.warning("🗑️ École supprimée définitivement : %s — %s",
+                           code_up, report)
+        return jsonify({"ok": True, **report}), 200
+    except Exception as e:
+        logger.exception("Erreur admin_delete_school")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/admin/list_deleted_schools', methods=['POST'])
+def admin_list_deleted_schools():
+    data = request.get_json(silent=True) or {}
+    if not _pw_equal(data.get('admin_password'), ADMIN_PASSWORD):
+        return jsonify({"error": "Accès refusé"}), 401
+    return jsonify({"deleted": _load_json(DELETED_SCHOOLS_FILE, {})}), 200
+
 
 _sync_orphan_schools()
 
