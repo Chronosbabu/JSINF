@@ -35,6 +35,16 @@ est reconnu, dans POST /parent/conversations_summary :
   • sinon (anciennes versions) par la liste des enfants qu'il suit : deux
     téléphones qui suivent exactement les mêmes enfants comptent pour un.
 On ne garde qu'une empreinte (sha256) de ce numéro, jamais le numéro.
+
+  🔗 Fusion (anciennes versions) : un parent qui AJOUTE ses enfants un par
+  un (ou en retire un) change sa liste, donc son empreinte. Pour ne pas le
+  compter plusieurs fois, chaque entrée du jour garde "r" = empreintes de
+  toutes les sous-listes de ses enfants (jusqu'à 6 enfants). Une entrée
+  « liste » qui n'est plus vue depuis 10 min, dont la liste est contenue
+  dans l'autre (ou la contient), et qui a cessé d'être vue au plus 1 h
+  avant que l'autre apparaisse, est fusionnée dans l'autre : c'est le même
+  téléphone. Le passage à la nouvelle version (phone_id) est fusionné de la
+  même façon. Deux téléphones avec phone_id ne sont jamais fusionnés.
 Stockage : clés "phones" / "phone_last_seen" de parent_opens.json et
 phone_online.json {empreinte: {"t": horodatage, "s": [codes écoles]}}.
 
@@ -72,6 +82,10 @@ _SC_RE = re.compile(r"^[a-z0-9_\-]{1,60}$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _PHONE_ID_RE = re.compile(r"^[A-Za-z0-9\-]{8,64}$")
 
+MERGE_DEAD_SECONDS = 10 * 60   # l'ancienne empreinte n'est plus vue depuis 10 min
+MERGE_WINDOW_SECONDS = 60 * 60 # … et a cessé au plus 1 h avant la nouvelle
+MERGE_MAX_CHILDREN = 6         # au-delà : pas de sous-listes (2^6 - 1 = 63)
+
 
 def local_day(ts=None):
     ts = time.time() if ts is None else ts
@@ -98,6 +112,32 @@ def record_hit(store, school_code, student_id, now):
     return nouvelle
 
 
+def _set_hash(cles):
+    brut = "set:" + ",".join(sorted(cles))
+    return hashlib.sha256(brut.encode("utf-8")).hexdigest()[:24]
+
+
+def is_phone_id(phone_id):
+    pid = (phone_id or "").strip() if isinstance(phone_id, str) else ""
+    return bool(_PHONE_ID_RE.match(pid))
+
+
+def related_keys(children):
+    """Empreintes « liste » de toutes les sous-listes non vides des enfants
+    (la liste entière comprise). Sert à reconnaître le même téléphone quand
+    le parent ajoute ou retire un enfant. Pure."""
+    cles = sorted({f"{c['school_code']}|{c['student_id']}"
+                   for c in children or []})
+    if not cles:
+        return []
+    if len(cles) > MERGE_MAX_CHILDREN:
+        return [_set_hash(cles)]
+    res = []
+    for masque in range(1, 1 << len(cles)):
+        res.append(_set_hash([c for i, c in enumerate(cles) if masque >> i & 1]))
+    return sorted(res)
+
+
 def phone_key(phone_id, children):
     """Empreinte du téléphone : son numéro anonyme s'il est valide, sinon la
     liste triée de ses enfants ("code|ID"). None si rien d'utilisable. Pure."""
@@ -109,13 +149,15 @@ def phone_key(phone_id, children):
                        for c in children or []})
         if not cles:
             return None
-        brut = "set:" + ",".join(cles)
+        return _set_hash(cles)
     return hashlib.sha256(brut.encode("utf-8")).hexdigest()[:24]
 
 
-def record_phone_hit(store, key, schools, now):
+def record_phone_hit(store, key, schools, now, related=None, with_id=False):
     """Passage d'un téléphone. Retourne True si c'est une nouvelle ouverture.
     Les écoles de ses enfants sont gardées pour le compter dans chaque école.
+    `related` : empreintes des sous-listes de ses enfants (voir related_keys),
+    pour fusionner les anciennes empreintes du même téléphone.
     Pure (testée seule)."""
     phones = store.setdefault("phones", {})
     last = store.setdefault("phone_last_seen", {})
@@ -125,11 +167,49 @@ def record_phone_hit(store, key, schools, now):
     jour = phones.setdefault(local_day(now), {})
     if key not in jour and len(jour) >= MAX_PHONES_PER_DAY:
         return nouvelle
-    entree = jour.setdefault(key, {"n": 0, "s": []})
+    if key not in jour:
+        jour[key] = {"n": 0, "s": [], "f": int(now)}
+    entree = jour[key]
     if nouvelle or not entree["n"]:
         entree["n"] = int(entree.get("n", 0)) + 1
     entree["s"] = sorted(set(entree.get("s", [])) | set(schools))[:20]
+    if with_id:
+        entree["id"] = 1
+    if related:
+        entree["r"] = list(related)[:64]
+        merge_phone_entries(jour, last, key, now)
     return nouvelle
+
+
+def merge_phone_entries(jour, last, key, now):
+    """Fusionne dans `key` les anciennes empreintes « liste » du même
+    téléphone (voir l'en-tête). Retourne le nombre d'entrées fusionnées.
+    Pure (testée seule)."""
+    entree = jour.get(key)
+    if not isinstance(entree, dict):
+        return 0
+    mine = set(entree.get("r") or [])
+    f = entree.get("f")
+    f = f if isinstance(f, (int, float)) else None
+    fusion = 0
+    for ok in list(jour):
+        ov = jour[ok]
+        if ok == key or not isinstance(ov, dict) or ov.get("id"):
+            continue
+        if ok not in mine and key not in set(ov.get("r") or []):
+            continue
+        ol = last.get(ok)
+        if not isinstance(ol, (int, float)) or now - ol < MERGE_DEAD_SECONDS:
+            continue  # encore utilisée : c'est peut-être un autre téléphone
+        if f is not None and not (f - MERGE_WINDOW_SECONDS <= ol <= f + 60):
+            continue  # pas un simple changement de liste sur ce téléphone
+        meme_session = f is None or f - ol <= SESSION_GAP_SECONDS
+        n = int(entree.get("n", 0) or 0) + int(ov.get("n", 0) or 0)
+        entree["n"] = max(1, n - (1 if meme_session else 0))
+        entree["s"] = sorted(set(entree.get("s", [])) | set(ov.get("s", [])))[:20]
+        jour.pop(ok, None)
+        fusion += 1
+    return fusion
 
 
 def purge(store, now):
@@ -308,6 +388,8 @@ def register_parent_opens(app, deps):
             key = phone_key(phone_id, children)
             if key is None:
                 return
+            with_id = is_phone_id(phone_id)
+            related = related_keys(children)
             ecoles = sorted({c["school_code"] for c in children})
             ecoles = [e for e in ecoles if school_exists(e)]
             if not ecoles:
@@ -327,13 +409,15 @@ def register_parent_opens(app, deps):
                     save_json(phone_online_path, d)
                 _memo_phone_online[key] = now
 
+            # Écrit au plus toutes les 5 min par téléphone, MAIS aussi pendant
+            # une longue utilisation : « dernier passage » reste à jour, ce
+            # qui permet de fusionner les anciennes empreintes du téléphone.
             prev = _memo_phone.get(key)
             if prev is not None and now - prev < MEMORY_REFRESH_SECONDS:
-                _memo_phone[key] = now
                 return
             with lock:
                 store = _load()
-                record_phone_hit(store, key, ecoles, now)
+                record_phone_hit(store, key, ecoles, now, related, with_id)
                 purge(store, now)
                 save_json(path, store)
             _memo_phone[key] = now
